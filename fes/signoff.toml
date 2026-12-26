@@ -7,26 +7,28 @@ version = 1
 rule = "LNT-30010"
 name = "genesis-load-reset"
 count = 1
-match = { 0 = '<emu>gen\|reset', 1 = '<emu>gen\|vdp\|FF_DTACK_N\|CLRN', 2 = '<emu>gen\|RAM_SEL\|SCLR', 3 = '<emu>gen\|vdp\|BGB_MAPPING_EN\|ENA' }
+match = { 0 = '<emu>gen\|reset', 1 = '<emu>gen\|vdp\|FF_DTACK_N\|CLRN', 2 = '<emu>gen\|RAM_SEL\|SCLR', 3 = '<emu>gen\|(?:vdp\|BGB_MAPPING_EN|MBUS_ASEL_N)\|ENA' }
 qualifier = """GEN/gen.sv registers reset from external reset and LOADING on MCLK \
 with the 68K enable. The VDP clears its bus acknowledgement and gates map \
-updates while the bus state machine clears its RAM selection on the same clock."""
+updates. On the same clock the bus state machine clears its RAM selection \
+and gates updates to the bus address selector."""
 
 [[basis]]
 rule = "LNT-30010"
 name = "cd-controller-enable"
 count = 1
-match = { 0 = '<emu>MCD\|S68K\|P68K\|Vpai~0_ERTM', 1 = '--', 2 = '<emu>MCD\|CDC\|DEC_WR\|SCLR', 3 = '<emu>MCD\|CDC\|DT_EN\|ENA' }
+match = { 0 = '<emu>MCD\|(?:S68K\|P68K\|Vpai~0_ERTM|CDC\|IFSTAT\[5\]~ERTM)', 1 = '--', 2 = '<emu>MCD\|CDC\|DEC_WR\|SCLR', 3 = '<emu>MCD\|CDC\|(?:DT_EN|DTEN_N)\|ENA' }
 qualifier = """The synthesized sub-CPU enable feeds synchronous control pins \
 in MCD/CDC.vhd. DEC_WR defaults low on every CLK edge and pulses on an \
-enabled transfer. DT_EN toggles on EN, derived from the two S68K enables. \
+enabled transfer. EN, derived from the two S68K enables, gates DT_EN and \
+the DTEN_N transfer status. The retimed driver name changes between fits. \
 Neither destination uses this control as an asynchronous reset or a clock."""
 
 [[basis]]
 rule = "LNT-30010"
 name = "cd-expansion-reset"
 count = 1
-match = { 0 = '<emu>MCD\|ASIC\|ERES_N', 1 = '<emu>MCD\|CDC\|DO\[\d+\]\|CLRN', 2 = '--', 3 = '<emu>MCD\|PCM\|RAM_DI\[\d+\]\|ENA' }
+match = { 0 = '<emu>MCD\|ASIC\|ERES_N', 1 = '<emu>MCD\|CDC\|(?:DO|WORD_CNT)\[\d+\]\|CLRN', 2 = '--', 3 = '<emu>MCD\|PCM\|RAM_DI\[\d+\]\|ENA' }
 qualifier = """MCD/ASIC.vhd asserts ERES_N on reset and releases it on the \
 enabled CLK edge after the reset countdown. It clears the CD controller \
 and inhibits PCM state updates. MCD.vhd uses clk_sys for all three blocks."""
@@ -44,7 +46,7 @@ CPUs use the system clock and neither uses the opcode as a reset."""
 [[basis]]
 rule = "TMC-20602"
 name = "fileio-launch-fanout"
-match = { 0 = '<emu>hps_io\|ioctl_(?:download|index\[[1-5]\])' }
+match = { 0 = '<emu>hps_io\|ioctl_(?:download|index\[[1-5]\])(?:~\d*DUPLICATE)?' }
 qualifier = """Placement advisory for FileIO selection. The registered download \
 and index fields select BIOS, sector, audio and backup transfers across the \
 machine in clk_sys. The build still checks setup and hold for every use."""
