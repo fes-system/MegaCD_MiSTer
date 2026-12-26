@@ -11,6 +11,9 @@ No BIOS or disc is included.
 
 - The shell gets native pixels, sync, audio and aspect. CPU HDMI handles
   scaling. The port omits the upstream video mixer and unused DDRAM cache.
+  With the border off, the line counter advances before the last 7 pixels
+  in H32 or 14 in H40. Updating vertical blanking between active rows
+  keeps the first and last captured lines at the full display width.
 - One retunable PLL uses the board reference for RAM, system and DQ
   capture clocks. The profiles cover NTSC and PAL. The SDRAM controller
   uses CAS 3, explicit precharge and refresh, the shell's input registers
@@ -46,6 +49,22 @@ vvp "$WORK/cd"
 iverilog -g2012 -s region_tb -o "$WORK/region" fes/region.sv fes/region_tb.sv
 vvp "$WORK/region"
 python3 fes/run_audio.py "$MISTEROSS" "$WORK"
+(
+    SRC=$PWD
+    cd "$WORK" || exit 1
+    set -e
+    flags="--std=93 -frelaxed -fsynopsys -fexplicit"
+    ghdl -a $flags "$SRC/rtl/bram.vhd" "$SRC/rtl/GEN/vdp_common.vhd" \
+        "$SRC/rtl/GEN/vdp.vhd" "$SRC/fes/video_tb.vhd"
+    ghdl -e $flags video_tb
+    for wide in true false
+    do
+        for mode in "" "-geuropean=true" "-geuropean=true -gtall=true"
+        do
+            ghdl -r $flags video_tb -gwide="$wide" $mode --assert-level=error --ieee-asserts=disable
+        done
+    done
+)
 shell="$MISTEROSS/boards/de25nano/mister_shell/sys"
 for period in 9312 9398
 do
@@ -56,7 +75,11 @@ do
 done
 ```
 
-These benches cover the RAM ports, wire protocol, audio outputs and
+The video bench programs the VDP through its control port and checks
+every row and the complete frame period in both widths at 224 lines
+(NTSC and PAL) and 240 lines (PAL).
+
+Other benches cover the RAM ports, wire protocol, audio outputs and
 SDRAM model. The mixer test drives samples from the Genesis, PCM and
 CDDA paths into the top with CLK_AUDIO tied low as on DE25. It checks
 signed stereo at the emu pins with filtering and both gain settings.
