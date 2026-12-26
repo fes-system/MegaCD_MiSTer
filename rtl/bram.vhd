@@ -166,10 +166,11 @@ BEGIN
 				if enable_a = '1' then
 					if wren_a = '1' and cs_a = '1' and to_integer(unsigned(address_a)) mod lanes = i then
 						ram(a) := data_a;
-						read_a(hi downto lo) <= data_a;
-					else
-						read_a(hi downto lo) <= ram(a);
 					end if;
+					-- FES: use one unconditional synchronous read per enabled
+					-- port. A separate read in the else arm infers asynchronous
+					-- VRAM on Agilex. The variable gives own-port write-through.
+					read_a(hi downto lo) <= ram(a);
 				end if;
 			end if;
 		end process;
@@ -181,10 +182,8 @@ BEGIN
 				if enable_b = '1' then
 					if wren_b = '1' and cs_b = '1' then
 						ram(b) := data_b(hi downto lo);
-						read_b(hi downto lo) <= data_b(hi downto lo);
-					else
-						read_b(hi downto lo) <= ram(b);
 					end if;
+					read_b(hi downto lo) <= ram(b);
 				end if;
 			end if;
 		end process;

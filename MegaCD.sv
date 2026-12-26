@@ -86,7 +86,6 @@ reg bk_ena = 0;
 reg sav_pending = 0;
 reg  bk_loading = 0;
 reg  bk_state   = 0;
-reg  bk_reload  = 0;
 reg [7:0] SERJOYSTICK_IN;
 wire [7:0] SERJOYSTICK_OUT;
 reg [1:0] SER_OPT;
@@ -103,7 +102,7 @@ reg         rom_cart_mode;
 
 assign ADC_BUS  = 'Z;
 assign {UART_RTS, UART_TXD, UART_DTR} = 0;
-assign BUTTONS   = {bk_reload, 1'b0};
+assign BUTTONS   = 2'b0; // FES: the runtime controls mount and reset.
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 
 assign LED_DISK  = {1'b1,MCD_LED_RED};
@@ -239,12 +238,7 @@ localparam CONF_STR = {
 	"C,Cheats;",
 	"H5OO,Cheats Enabled,Yes,No;",
 	"-;",
-	"O3,Backup RAM,Internal,Internal+Cart;",
-	"D0RG,Reload Backup RAM;",
-	"D0RH,Save Backup RAM;",
-	"D0OD,Autosave,No,Yes;",
-	"-;",
-
+	// FES: the runtime mounts internal backup RAM and reads it on Stop.
 	"P1,Audio & Video;",
 	"P1-;",
 	"P1oHI,Aspect ratio,Original,Full Screen;",
@@ -754,7 +748,7 @@ wire        CART_RAM_CE_N;
 wire [15:0] CART_ROM_DO;
 wire        CART_ROM_BUSY;
 
-wire        CART_EN = status[3];
+wire        CART_EN = 1'b0; // FES: only the internal 8 KiB are mounted.
 
 CART CART
 (
@@ -1094,8 +1088,7 @@ end
 
 wire downloading = save_download;
 wire bk_change  = MCD_BRAM_WE | m95_we | (CART_EN & ~CART_RAM_CE_N & (~GEN_WRL_N | ~GEN_WRH_N));
-wire autosave   = status[13];
-wire bk_load    = status[16];
+// FES: no menu-triggered sector requests while the disc worker is running.
 wire bk_save    = status[17];
 
 // FES: keep power-up values at module scope for Quartus Pro.
@@ -1114,15 +1107,12 @@ always @(posedge clk_sys) begin
 	else if (bk_state) sav_pending <= 0;
 end
 
-wire bk_save_a  = autosave & OSD_STATUS;
-reg old_load = 0, old_save = 0, old_save_a = 0, old_ack = 0;
+reg old_save = 0, old_ack = 0;
 
 always @(posedge clk_sys) begin
 	reg [1:0] state;
 
-	old_load   <= bk_load;
 	old_save   <= bk_save;
-	old_save_a <= bk_save_a;
 	old_ack    <= sd_ack;
 
 	if(~old_ack & sd_ack) {sd_rd, sd_wr} <= 0;
@@ -1131,14 +1121,11 @@ always @(posedge clk_sys) begin
 		tmpram_tx_start <= 0;
 		state <= 0;
 		sd_lba[0] <= 0;
-		bk_reload <= 0;
 		bk_loading <= 0;
-		if(bk_ena & ((~old_load & bk_load) | (~old_save & bk_save) | (~old_save_a & bk_save_a & sav_pending))) begin
+		if(bk_ena & ~old_save & bk_save) begin // FES: Stop requests all 16 sectors
 			bk_state <= 1;
-			bk_loading <= bk_load;
-			bk_reload <= bk_load;
-			sd_rd <=  bk_load;
-			sd_wr <= ~bk_load;
+			sd_rd <= 0;
+			sd_wr <= 1;
 		end
 		if(old_downloading & ~downloading & bk_ena) begin // FES: complete mount after file index 5
 			bk_state <= 1;

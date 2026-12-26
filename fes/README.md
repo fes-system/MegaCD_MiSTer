@@ -23,6 +23,10 @@ No BIOS or disc is included.
   backpressure spaces successive CD data and audio writes so the receiving
   edge detectors see each word. The upstream file indices and drive
   commands remain unchanged.
+- The runtime mounts internal backup RAM (8 KiB) through file index 5.
+  Bit 17 requests a snapshot on Stop. The optional RAM cartridge and
+  menu-triggered backup transfers are disabled so that only the session
+  owner can request a save.
 
 ## Simulation
 
