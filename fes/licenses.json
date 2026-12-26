@@ -533,14 +533,6 @@
       "path": "rtl/MCD/PCM.vhd"
     },
     {
-      "basis": "header",
-      "copyright": [
-        "Copyright (c) 2026 Alexey Melnikov"
-      ],
-      "license": "GPL-3.0-or-later",
-      "path": "rtl/audio_fix.sv"
-    },
-    {
       "basis": "repository: LICENSE",
       "copyright": [],
       "license": "GPL-3.0-only",

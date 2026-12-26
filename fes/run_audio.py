@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Run the Mega-CD top's audio pins with the DE25 shell's emu port list."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+
+
+def icarus_top(text):
+    # Icarus cannot parse two unrelated unpacked array assignments. Expand
+    # their existing constants in index order for simulation only.
+    lut = re.search(r"wire \[7:0\] color_lut\[16\] = '\{([^}]+)\};", text)
+    if not lut:
+        raise ValueError("unexpected palette definition")
+    colors = [value.strip() for value in lut[1].split(",")]
+    if len(colors) != 16 or not all(re.fullmatch(r"8'd\d+", v) for v in colors):
+        raise ValueError("unexpected palette entries")
+    palette = "\n".join(f"assign color_lut[{i}] = {v};" for i, v in enumerate(colors))
+    text = text.replace(lut[0], "wire [7:0] color_lut[16];\n" + palette)
+    banks = "BANK_REG <= '{0,1,2,3,4,5,6,7};"
+    if text.count(banks) != 1:
+        raise ValueError("unexpected bank initialization")
+    return text.replace(banks, "for (integer i=0;i<8;i=i+1) BANK_REG[i] <= i;")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("misteross", type=Path)
+    parser.add_argument("work", type=Path, help="existing test output directory")
+    args = parser.parse_args()
+    src = Path(__file__).resolve().parent
+    shell = args.misteross.resolve() / "boards/de25nano/mister_shell"
+    if ".CLK_AUDIO(1'b0)" not in (shell / "fes_de25_mister_shell.v").read_text():
+        raise ValueError("recheck the shell audio clock contract")
+    top = icarus_top((src.parent / "MegaCD.sv").read_text())
+    # The version string does not affect the mixer.
+    top = top.replace('`include "build_id.v"', '`define BUILD_DATE "000000"')
+    (args.work / "emu_audio.sv").write_text(top)
+    ivl = os.getenv("IVL")
+    # -i leaves other submodules uninstantiated. The bench drives their
+    # sample outputs, the status bus and the core clock.
+    subprocess.run(["iverilog", *(["-B", ivl] if ivl else []), "-g2012", "-i",
+                    "-I", shell, "-s", "audio_tb", "-o", "audio.vvp",
+                    "emu_audio.sv", src / "audio_tb.sv"], cwd=args.work, check=True)
+    subprocess.run(["vvp", *(["-M", ivl] if ivl else []), "audio.vvp"],
+                   cwd=args.work, check=True, timeout=15)
+
+
+if __name__ == "__main__":
+    main()

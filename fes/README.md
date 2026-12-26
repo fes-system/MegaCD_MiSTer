@@ -45,6 +45,7 @@ iverilog -g2012 -s cd_tb -o "$WORK/cd" rtl/hps_ext.v fes/cd_write.sv fes/cd_tb.s
 vvp "$WORK/cd"
 iverilog -g2012 -s region_tb -o "$WORK/region" fes/region.sv fes/region_tb.sv
 vvp "$WORK/region"
+python3 fes/run_audio.py "$MISTEROSS" "$WORK"
 shell="$MISTEROSS/boards/de25nano/mister_shell/sys"
 for period in 9312 9398
 do
@@ -55,6 +56,9 @@ do
 done
 ```
 
-These benches cover the RAM ports, wire protocol and SDRAM model.
+These benches cover the RAM ports, wire protocol, audio outputs and
+SDRAM model. The mixer test drives samples from the Genesis, PCM and
+CDDA paths into the top with CLK_AUDIO tied low as on DE25. It checks
+signed stereo at the emu pins with filtering and both gain settings.
 Hardware acceptance also needs a signed-off build, a live drive and
 gameplay including audio and a backup RAM round trip.

@@ -424,7 +424,6 @@ wire        GEN_MEM_BUSY;
 
 wire [15:0] GEN_AUDL;
 wire [15:0] GEN_AUDR;
-wire        GEN_CE;
 
 wire [7:0] color_lut[16] = '{
 	8'd0,   8'd27,  8'd49,  8'd71,
@@ -487,7 +486,7 @@ gen gen
 
 	.DAC_LDATA(GEN_AUDL),
 	.DAC_RDATA(GEN_AUDR),
-	.DAC_CE(GEN_CE),
+	.DAC_CE(),
 
 	.RED(r),
 	.GREEN(g),
@@ -668,7 +667,10 @@ function [15:0] compr; input [15:0] inp;
 		v1 = (v < comp_x1[15:0]) ? (v * comp_a1) : (((v - comp_x1[15:0])/comp_f1) + comp_b1[15:0]);
 		v2 = (v < comp_x2[15:0]) ? (v * comp_a2) : (((v - comp_x2[15:0])/comp_f2) + comp_b2[15:0]);
 		v  = status[58] ? v2 : v1;
-		compr = inp[15] ? ~(v-1'd1) : v;
+		// Rounding at the knee can put full-scale magnitudes a few
+		// counts over the signed limit. Saturate before restoring the sign.
+		if (v[15]) compr = inp[15] ? 16'h8000 : 16'h7fff;
+		else       compr = inp[15] ? ~(v-1'd1) : v;
 	end
 endfunction
 
@@ -691,14 +693,10 @@ always @(posedge clk_sys) begin
 	cmp_r <= compr(aud_r);
 end
 
-audio_fix #(250) audio_fix // MCLK/504 in lpf, so choose half to get in the middle of sample period
-(
-	.*,
-	.clk(clk_sys),
-	.ce(GEN_CE),
-	.l(status[58:57] ? cmp_l : aud_l),
-	.r(status[58:57] ? cmp_r : aud_r)
-);
+// The DE25 shell captures samples in clk_sys and handles the clock
+// crossing. Its emu CLK_AUDIO input is tied low.
+assign AUDIO_L = (status[58:57] != 0) ? cmp_l : aud_l;
+assign AUDIO_R = (status[58:57] != 0) ? cmp_r : aud_r;
 
 //ROM/RAM Cart
 
