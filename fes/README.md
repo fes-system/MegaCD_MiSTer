@@ -1,0 +1,49 @@
+# Mega-CD on FES DE25
+
+The [upstream](https://github.com/MiSTer-devel/MegaCD_MiSTer) mirror is
+`master`. The FES branch is `fes`. This is the CD expansion baseline for
+[fes-system/fes#1289](https://github.com/fes-system/fes/issues/1289).
+There is no 32X hardware in this build. A working launch needs a host
+drive service, a user-supplied regional CD BIOS and matching disc media.
+No BIOS or disc is included.
+
+## Port changes
+
+- The shell gets native pixels, sync, audio and aspect. CPU HDMI handles
+  scaling. The port omits the upstream video mixer and unused DDRAM cache.
+- One retunable PLL uses the board reference for RAM, system and DQ
+  capture clocks. The profiles cover NTSC and PAL. The SDRAM controller
+  uses CAS 3, explicit precharge and refresh, the shell's input registers
+  and rotating grants for the three clients.
+- The VHDL memory wrappers infer synchronous RAM. Two byte banks give
+  the CPU and the CD or backup engine their 8-bit and 16-bit ports.
+  The source lists order direct entity instantiations before use. Explicit
+  widths, reset values and declarations remove Quartus Pro ambiguities.
+- The CDD bridge accepts a reply once after its three words. FileIO
+  backpressure spaces successive CD data and audio writes so the receiving
+  edge detectors see each word. The upstream file indices and drive
+  commands remain unchanged.
+
+## Simulation
+
+Set `WORK` to an owned scratch directory and `MISTEROSS` to
+`sources/misteross` in the FES checkout. Run from this fork.
+
+```sh
+ghdl -a --std=93 --workdir="$WORK" rtl/bram.vhd fes/ram_tb.vhd
+ghdl -r --std=93 --workdir="$WORK" ram_tb --assert-level=error
+iverilog -g2012 -s cd_tb -o "$WORK/cd" rtl/hps_ext.v fes/cd_write.sv fes/cd_tb.sv
+vvp "$WORK/cd"
+shell="$MISTEROSS/boards/de25nano/mister_shell/sys"
+for period in 9312 9398
+do
+    verilator --binary --timing -Wno-fatal --top-module sdram_tb -GPERIOD="$period" \
+        --Mdir "$WORK" fes/sdram_tb.sv rtl/sdram.sv "$shell/altddio_out.v" \
+        "$shell/fes_sdram_capture.v" "$MISTEROSS/cores/fes-common/sim/sdram/fes_sdram_chip.v"
+    "$WORK/Vsdram_tb"
+done
+```
+
+These benches cover the RAM ports, wire protocol and SDRAM model.
+Hardware acceptance also needs a signed-off build, a live drive and
+gameplay including audio and a backup RAM round trip.

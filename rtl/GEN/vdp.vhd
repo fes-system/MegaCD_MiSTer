@@ -446,7 +446,7 @@ type bgbc_t is (
 	BGBC_LOOP,
 	BGBC_DONE
 );
-signal BGBC		: bgbc_t;
+signal BGBC		: bgbc_t := BGBC_DONE; -- FES: match the asynchronous reset state.
 
 -- signal BGB_COLINFO		: colinfo_t;
 signal BGB_COLINFO_ADDR_A	: std_logic_vector(8 downto 0);
@@ -498,7 +498,7 @@ type bgac_t is (
 	BGAC_LOOP,
 	BGAC_DONE
 );
-signal BGAC		: bgac_t;
+signal BGAC		: bgac_t := BGAC_DONE; -- FES: match the asynchronous reset state.
 
 -- signal BGA_COLINFO		: colinfo_t;
 signal BGA_COLINFO_ADDR_A	: std_logic_vector(8 downto 0);
@@ -599,7 +599,7 @@ type sp1c_t is (
 	SP1C_NEXT,
 	SP1C_DONE
 );
-signal SP1C	: SP1C_t;
+signal SP1C	: SP1C_t := SP1C_DONE; -- FES: match the asynchronous reset state.
 signal SP1_Y			: std_logic_vector(8 downto 0);
 signal SP1_EN			: std_logic;
 signal SP1_STEPS        : std_logic_vector(6 downto 0);
@@ -626,7 +626,7 @@ type sp2c_t is (
 	SP2C_NEXT,
 	SP2C_DONE
 );
-signal SP2C	: SP2C_t;
+signal SP2C	: SP2C_t := SP2C_DONE; -- FES: match the asynchronous reset state.
 signal SP2_Y			: std_logic_vector(8 downto 0);
 signal SP2_EN			: std_logic;
 signal SP2_VRAM_ADDR	: std_logic_vector(15 downto 1);
@@ -650,7 +650,7 @@ type sp3c_t is (
 	SP3C_PLOT,
 	SP3C_DONE
 );
-signal SP3C		: SP3C_t;
+signal SP3C		: SP3C_t := SP3C_DONE; -- FES: match the asynchronous reset state.
 
 signal SP3_VRAM_ADDR	: std_logic_vector(15 downto 1);
 signal SP3_VRAM32_DO    : std_logic_vector(31 downto 0);

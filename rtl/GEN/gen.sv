@@ -127,7 +127,7 @@ module gen
 	output        RAM_CE_N,
 	input         RAM_RDY,
 
-	output        RFS,
+	output reg    RFS, // FES: assigned in the bus state machine
 	input         RFS_RDY,
 
 	input         GG_RESET,
@@ -145,17 +145,29 @@ always @(posedge MCLK) if(M68K_CLKENn) reset <= ~RESET_N | LOADING;
 //--------------------------------------------------------------
 // CLOCK ENABLERS
 //--------------------------------------------------------------
-wire M68K_CLKEN = M68K_CLKENp;
+// FES: declare signals before instance connections. Implicit nets lose their drivers.
+wire [15:0] genie_data;
+reg vram_ack;
+reg         M68K_MBUS_DTACK_N;
+reg         VDP_MBUS_DTACK_N;
+reg  [15:0] MBUS_DO;
+reg         MBUS_RNW;
+wire [15:0] MBUS_DI;
+reg  [7:0] Z80_ZBUS_D;
+reg        Z80_ZBUS_DTACK_N;
+
 reg  M68K_CLKENp, M68K_CLKENn;
+wire M68K_CLKEN = M68K_CLKENp;
 reg  Z80_CLKENp, Z80_CLKENn;
 
+// FES: block initializers are evaluated on every edge by Quartus Pro.
+reg [3:0] VCLKCNT = 0;
+reg [3:0] ZCLKCNT = 0;
 always @(negedge MCLK) begin
-	reg [3:0] VCLKCNT = 0;
-	reg [3:0] ZCLKCNT = 0;
 
 	if(~RESET_N | LOADING) begin
 		VCLKCNT <= 0;
-		ZCLKCNT = 0;
+		ZCLKCNT <= 0;
 		Z80_CLKENp <= 0;
 		Z80_CLKENn <= 0;
 		M68K_CLKENp <= 0;
@@ -269,7 +281,6 @@ fx68k M68K
 	.eab(M68K_A)
 );
 
-wire [15:0] genie_data;
 CODES #(.ADDR_WIDTH(24), .DATA_WIDTH(16), .BIG_ENDIAN(1)) codes
 (
 	.clk(MCLK),
@@ -366,7 +377,6 @@ dpram #(14) vram_u2
 	.q_b(vram32_q[31:24])
 );
 
-reg vram_ack;
 always @(posedge MCLK) vram_ack <= vram_req;
 
 reg vram32_ack;
@@ -579,21 +589,16 @@ multitap multitap
 //-----------------------------------------------------------------------
 // MBUS Handling
 //-----------------------------------------------------------------------
-reg         M68K_MBUS_DTACK_N;
 reg         Z80_MBUS_DTACK_N;
-reg         VDP_MBUS_DTACK_N;
 
 reg  [15:0] M68K_MBUS_D;
 reg   [7:0] Z80_MBUS_D;
 reg  [15:0] VDP_MBUS_D;
 
 reg  [23:1] MBUS_A;
-reg  [15:0] MBUS_DO;
 
-reg         MBUS_RNW;
 reg         MBUS_UDS_N;
 reg         MBUS_LDS_N;
-wire [15:0] MBUS_DI;
 reg         MBUS_ASEL_N;
 
 reg  [15:0] NO_DATA;
@@ -1014,10 +1019,8 @@ reg  [7:0] ZBUS_DO;
 wire [7:0] ZBUS_DI = ZRAM_SEL ? ZRAM_DO : (FM_SEL ? FM_DO : 8'hFF);
 
 reg  [7:0] MBUS_ZBUS_D;
-reg  [7:0] Z80_ZBUS_D;
 
 reg        MBUS_ZBUS_DTACK_N;
-reg        Z80_ZBUS_DTACK_N;
 
 reg        Z80_BR_N;
 reg        Z80_BGACK_N;

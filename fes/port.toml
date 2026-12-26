@@ -1,0 +1,41 @@
+# FES DE25 MiSTer port (ADR 0011).
+version = 1
+core_id = "mister.megacd"
+project = "MegaCD"
+system = "segacd"
+family_id = "segacd"
+label = "Mega-CD / Sega CD"
+description = "Mega Drive with the Sega CD expansion. Requires your own CD BIOS and a BIN/CUE or CHD disc."
+core_class = "console"
+standing = "experimental"
+upstream_repo = "https://github.com/MiSTer-devel/MegaCD_MiSTer"
+mirror_branch = "master"
+credits = ["srg320 (Mega-CD)", "Sorgelig and the MiSTer-devel contributors", "Gregory Estrade (FPGAGen)", "Jorge Cwik (fx68k)", "José Tejada (JT12 and JT89)"]
+interfaces = [{ id = "fes.mister-shell", major = 1, minor = 6 }]
+
+[media_profile]
+extensions = [".cue", ".chd"]
+requires_media = true
+supports_saves = true
+
+[presentation]
+family_label = "Sega CD"
+
+[licence]
+# The repository's LICENSE is the GNU GPL version 3.
+default = "GPL-3.0-only"
+
+[[licence.overrides]]
+path = "rtl/FX68K/fx68k.sv"
+license = "GPL-3.0-or-later"
+reason = "The notice in rtl/FX68K/fx68k.txt covers Jorge Cwik's fx68k core and grants GPL version 3 or later."
+
+[[licence.overrides]]
+path = "rtl/FX68K/fx68kAlu.sv"
+license = "GPL-3.0-or-later"
+reason = "The notice in rtl/FX68K/fx68k.txt covers Jorge Cwik's fx68k core and grants GPL version 3 or later."
+
+[[licence.overrides]]
+path = "rtl/FX68K/uaddrPla.sv"
+license = "GPL-3.0-or-later"
+reason = "The notice in rtl/FX68K/fx68k.txt covers Jorge Cwik's fx68k core and grants GPL version 3 or later."

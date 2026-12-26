@@ -1,3 +1,4 @@
+-- FES: bind work entities directly. Quartus Pro otherwise expects components.
 --
 -- Z80 compatible microprocessor core, synchronous top level
 -- Different timing than the original z80
@@ -111,7 +112,7 @@ architecture rtl of T80s is
 
 begin
 
-	u0 : work.T80
+	u0 : entity work.T80
 	generic map(
 		Mode => Mode,
 		IOWait => IOWait)
