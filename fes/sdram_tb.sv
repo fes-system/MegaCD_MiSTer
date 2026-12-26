@@ -15,9 +15,11 @@ module sdram_tb #(parameter integer PERIOD = 9312);
     wire [15:0] dout [0:2];
     reg [2:0] rd = 0, lo = 0, hi = 0;
     wire [2:0] busy;
+    wire ram_ready, ram_asleep;
+    reg sleep_ram = 0;
 
     sdram dut(
-        .clk(clk), .init(init), .clk_capture(capture),
+        .clk(clk), .init(init), .ram_ready(ram_ready), .sleep_ram(sleep_ram), .ram_asleep(ram_asleep), .clk_capture(capture),
         .SDRAM_DQ(dq), .SDRAM_A(row), .SDRAM_BA(bank),
         .SDRAM_DQML(mask[0]), .SDRAM_DQMH(mask[1]),
         .SDRAM_nCS(cs), .SDRAM_nRAS(ras), .SDRAM_nCAS(cas),
@@ -36,7 +38,7 @@ module sdram_tb #(parameter integer PERIOD = 9312);
     wire [15:0] dq_return;
     assign #5500 dq_return = returned;
     assign dq = drive ? dq_return : 16'hzzzz;
-    fes_sdram_chip #(.CLK_PS(PERIOD), .T_INIT_PS(0), .EXPECT_EMRS(1)) chip (
+    fes_sdram_chip #(.CLK_PS(PERIOD), .T_INIT_PS(100000000), .EXPECT_EMRS(1)) chip (
         .clk(dram_clk), .cke(cke), .cs_n(cs), .ras_n(ras), .cas_n(cas), .we_n(we),
         .ba(bank), .a(row), .dqm(mask), .dq_in(dq), .dq_in_oe(dut.dq_oe),
         .dq_out(returned), .drive(drive), .fault(4'd0), .violations(violations),
@@ -85,13 +87,47 @@ module sdram_tb #(parameter integer PERIOD = 9312);
             end
         end
     endtask
+    // Check CKE transitions at the actual SDRAM sampling edge. The shared
+    // model checks the refresh command and idle banks, but does not model
+    // the device's internal oscillator while CKE is low.
+    reg prev_cke = 1;
+    integer entries = 0, exits = 0;
+    time wakeup = 0;
+    always @(posedge dram_clk) begin
+        if (!cke && prev_cke) begin
+            if ({cs,ras,cas,we} != 4'b0001) $fatal(1,"self-refresh command");
+            entries = entries + 1;
+        end
+        if (cke && !prev_cke) begin
+            wakeup = $time;
+            exits = exits + 1;
+        end
+        if ((!prev_cke || (wakeup != 0 && $time-wakeup < 80000)) && {ras,cas,we} != 7)
+            $fatal(1,"command during self-refresh or tXSR");
+        prev_cke = cke;
+    end
     integer before_refresh;
     initial begin
         repeat (8) @(negedge clk);
         init = 0;
         repeat (16600) @(negedge clk);
         // BIOS upload through channel 2, read by the Genesis on channel 1.
+        if (!ram_ready) $fatal(1,"initialization incomplete");
         access(2,24'h780040,3,16'h5441);
+        sleep_ram = 1;
+        repeat (20) @(negedge clk);
+        if (!ram_asleep || ram_ready || cke) $fatal(1,"did not enter self-refresh");
+        init = 1;
+        repeat (32) @(negedge clk);
+        if (ram_ready || !ram_asleep || cke) $fatal(1,"left self-refresh without lock");
+        init = 0;
+        repeat (12) @(negedge clk);
+        sleep_ram = 0;
+        repeat (8) @(negedge clk);
+        if (ram_ready || !cke) $fatal(1,"tXSR");
+        repeat (12) @(negedge clk);
+        if (!ram_ready || ram_asleep || !cke) $fatal(1,"exit incomplete");
+        if (entries != 1 || exits != 1) $fatal(1,"missing CKE edge");
         access(1,24'h780040,0,16'h5441);
         fork
             stream(0,24'h800000);

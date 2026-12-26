@@ -35,6 +35,8 @@ module sdram
 	output            SDRAM_CKE,
 
 	// cpu/chipset interface
+	output            ram_ready, ram_asleep,
+	input             sleep_ram,
 	input             init,			// init signal after FPGA config to initialize RAM
 	input             clk,			// sdram is accessed at up to 128MHz
 
@@ -66,7 +68,8 @@ module sdram
 );
 
 assign SDRAM_nCS = 0;
-assign SDRAM_CKE = 1;
+reg sleeping = 0;
+assign SDRAM_CKE = ~sleeping;
 
 
 localparam RASCAS_DELAY   = 3'd2; // FES: tRCD=18ns -> 2 cycles at 107.4 MHz
@@ -111,14 +114,14 @@ end
 wire active = |selected;
 assign {busy2,busy1,busy0} = outstanding;
 
-// Wait for the board PLL on initial configuration and after a region change.
+// Cold initialization. A deliberate region retune uses self-refresh.
 // 16384 clocks exceed the 100 us power-up interval at both rates.
 reg [1:0] init_sync = 2'b11;
 reg [14:0] settle = 0;
 wire waiting = !settle[14];
 always @(posedge clk) begin
 	init_sync <= {init_sync[0],init};
-	if(init_sync[1]) settle <= 0;
+	if(init_sync[1] && !sleeping) settle <= 0;
 	else if(waiting) settle <= settle + 1'd1;
 end
 
@@ -142,6 +145,20 @@ assign dout2 = dout;
 // Reset steps 13..1: PRECHARGE ALL, ten refreshes, mode register,
 // extended mode register (all banks, full drive strength).
 reg [3:0] step = 13;
+// Quiesce only after the open row is precharged and the return pipeline
+// has drained. CKE goes low with AUTO REFRESH, then stays low while the
+// PLL is free to stop. After raising CKE allow >80 ns tXSR at either rate.
+reg [4:0] pause = 0;
+wire enter_sleep = sleep_ram && state == 0 && step == 0 && outstanding == 0;
+wire leave_sleep = ram_asleep && !sleep_ram && !init_sync[1];
+assign ram_ready = !waiting && step == 0 && pause == 0;
+assign ram_asleep = pause == 8;
+always @(posedge clk) begin
+	if(waiting || pause == 20) pause <= 0;
+	else if(ram_asleep) begin
+		if(leave_sleep) pause <= 9;
+	end else if(pause != 0 || enter_sleep) pause <= pause + 1'd1;
+end
 reg [9:0] refresh = 0;
 always @(posedge clk) begin
 	if(waiting) begin
@@ -153,6 +170,8 @@ always @(posedge clk) begin
 		outstanding <= 0;
 		selected <= 0;
 		{done1,done2,done3,done4,done5} <= 0;
+	end else if(pause != 0 || enter_sleep) begin
+		refresh <= 0;
 	end else begin
 		old_rd <= old_rd & rd;
 		old_wr <= old_wr & wr;
@@ -230,7 +249,11 @@ always @(posedge clk) begin
 	dq_oe <= 0;
 	{SDRAM_nRAS,SDRAM_nCAS,SDRAM_nWE} <= CMD_NOP;
 	{SDRAM_DQMH,SDRAM_DQML} <= 0;
-	if(state == START) begin
+	if(leave_sleep) sleeping <= 0;
+	if(pause == 4) begin
+		{SDRAM_nRAS,SDRAM_nCAS,SDRAM_nWE} <= CMD_AUTO_REFRESH;
+		sleeping <= 1;
+	end else if(state == START) begin
 		SDRAM_BA <= 0;
 		SDRAM_A <= 0;
 		if(active) begin

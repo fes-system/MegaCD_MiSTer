@@ -14,7 +14,12 @@ No BIOS or disc is included.
 - One retunable PLL uses the board reference for RAM, system and DQ
   capture clocks. The profiles cover NTSC and PAL. The SDRAM controller
   uses CAS 3, explicit precharge and refresh, the shell's input registers
-  and rotating grants for the three clients.
+  and rotating grants for the three clients. At BIOS byte 0x1f0 the
+  loader samples the Region option or the header country. A PAL transition
+  drains the current word and puts SDRAM into self-refresh. FileIO waits
+  for the PLL handshake, stable lock and the SDRAM exit interval. A menu change takes effect at next launch.
+  The port constraints identify only the first flip-flop of each of the
+  three two-stage synchronizers in `fes/region.sv`.
 - The VHDL memory wrappers infer synchronous RAM. Two byte banks give
   the CPU and the CD or backup engine their 8-bit and 16-bit ports.
   The source lists order direct entity instantiations before use. Explicit
@@ -38,6 +43,8 @@ ghdl -a --std=93 --workdir="$WORK" rtl/bram.vhd fes/ram_tb.vhd
 ghdl -r --std=93 --workdir="$WORK" ram_tb --assert-level=error
 iverilog -g2012 -s cd_tb -o "$WORK/cd" rtl/hps_ext.v fes/cd_write.sv fes/cd_tb.sv
 vvp "$WORK/cd"
+iverilog -g2012 -s region_tb -o "$WORK/region" fes/region.sv fes/region_tb.sv
+vvp "$WORK/region"
 shell="$MISTEROSS/boards/de25nano/mister_shell/sys"
 for period in 9312 9398
 do

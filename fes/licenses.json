@@ -16,6 +16,12 @@
       "path": "fes/cd_write.sv"
     },
     {
+      "basis": "header",
+      "copyright": [],
+      "license": "GPL-3.0-or-later",
+      "path": "fes/region.sv"
+    },
+    {
       "basis": "repository: LICENSE",
       "copyright": [],
       "license": "GPL-3.0-only",

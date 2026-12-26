@@ -77,11 +77,8 @@ wire       lg_a;
 wire       lg_b;
 wire       lg_c;
 wire       lg_start;
-reg        region_reset;
-wire [8:0] code;
-reg  [1:0] region;
-reg        region_set = 0;
-reg [15:0] to = 0;
+wire [1:0] region;
+wire region_wait, sleep_ram, ram_ready, ram_asleep;
 reg bk_ena = 0;
 reg sav_pending = 0;
 reg  bk_loading = 0;
@@ -164,9 +161,9 @@ pll pll
 );
 
 wire        cfg_waitrequest;
-reg         cfg_write;
-reg   [5:0] cfg_address;
-reg  [31:0] cfg_data;
+wire        cfg_write;
+wire  [5:0] cfg_address;
+wire [31:0] cfg_data;
 
 pll_cfg pll_cfg
 (
@@ -181,43 +178,6 @@ pll_cfg pll_cfg
 	.reconfig_to_pll(reconfig_to_pll),
 	.reconfig_from_pll(reconfig_from_pll)
 );
-
-// FES: keep power-up values at module scope for Quartus Pro.
-reg pald = 0, pald2 = 0;
-reg [2:0] state = 0;
-always @(posedge CLK_50M) begin
-	reg pal_r;
-
-	pald <= PAL;
-	pald2 <= pald;
-
-	cfg_write <= 0;
-	if(pald2 == pald && pald2 != pal_r) begin
-		state <= 1;
-		pal_r <= pald2;
-	end
-
-	if(!cfg_waitrequest) begin
-		if(state) state<=state+1'd1;
-		case(state)
-			1: begin
-					cfg_address <= 0;
-					cfg_data <= 0;
-					cfg_write <= 1;
-				end
-			5: begin
-					cfg_address <= 7;
-					cfg_data <= pal_r ? 2201376125 : 2537930535;
-					cfg_write <= 1;
-				end
-			7: begin
-					cfg_address <= 2;
-					cfg_data <= 0;
-					cfg_write <= 1;
-				end
-		endcase
-	end
-end
 
 // Status Bit Map:
 //             Upper                             Lower              
@@ -342,7 +302,7 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1)) hps_io
 
 	.status(status),
 	.status_in({status[63:8],2'b00,status[5:0]}),
-	.status_set(region_reset),
+	.status_set(1'b0),
 	.status_menumask(status_menumask),
 
 	.ioctl_download(ioctl_download),
@@ -410,7 +370,7 @@ wire cdc_cdda_download = ioctl_download & (ioctl_index[5:0] == 6'h04);
 wire save_download = ioctl_download & (ioctl_index[5:0] == 6'h05);
 wire code_download = ioctl_download & &ioctl_index;
 
-wire reset = RESET | status[0] | buttons[1] | region_set;
+wire reset = RESET | status[0] | buttons[1] | region_wait;
 
 ///////////////////////////////////////////////////
 // Code loading for WIDE IO (16 bit)
@@ -935,7 +895,7 @@ end
 // FES: the file burst can deliver a new word in seven clocks. Both CDC
 // and CDDA edge-detect the strobe on a clock enable. Leave them eight
 // clocks high and eight low, including at the end of a sector.
-assign ioctl_wait = rom_wait | cdc_wait;
+assign ioctl_wait = rom_wait | cdc_wait | region_wait;
 fes_cd_write cd_write (
     .clk(clk_sys),
     .wr(ioctl_wr && (cdc_dat_download || cdc_sub_download || cdc_cdda_download)),
@@ -1041,48 +1001,16 @@ lightgun lightgun
 	.BTN_START(lg_start)
 );
 
-reg  [1:0] region_req;
-wire       pressed = ps2_key[9];
-assign code = ps2_key[8:0];
-// FES: keep power-up values at module scope for Quartus Pro.
-reg old_state = 0;
-always @(posedge clk_sys) begin
-
-	if(reset) region_reset <= 0;
-
-	old_state <= ps2_key[10];
-	if(old_state != ps2_key[10]) begin
-		casex(code)
-			'h005: begin region_req <= 0; region_reset <= pressed; end // F1
-			'h006: begin region_req <= 1; region_reset <= pressed; end // F2
-			'h004: begin region_req <= 2; region_reset <= pressed; end // F3
-		endcase
-	end
-
-	if(ioctl_wr & rom_download) begin
-		if(ioctl_addr == 'h1F0) begin
-			if(ioctl_data[7:0] == "J") region_req <= 0;
-			else if(ioctl_data[7:0] == "U") region_req <= 1;
-			else region_req <= 2;
-		end
-	end
-end
-
-wire [1:0] region_new = status[7:6] ? (status[7:6] - 1'd1) : region_req;
-
-// FES: keep power-up values at module scope for Quartus Pro.
-always @(posedge clk_sys) begin
-	
-	region <= region_new;
-	if(region != region_new) to <= 0;
-	
-	region_set <= 0;
-	if(~&to) begin
-		to <= to + 1'd1;
-		region_set <= 1;
-	end
-end
-
+// FES: region is a launch option. Drain the BIOS write before a retune.
+fes_region region_ctl (
+    .clk_sys(clk_sys), .clk_ref(CLK_50M), .locked(locked),
+    .header(rom_download && ioctl_wr && ioctl_addr == 25'h1F0),
+    .country(ioctl_data[7:0]), .mode(status[7:6]), .region(region),
+    .rom_wait(rom_wait), .stalled(region_wait),
+    .ram_ready(ram_ready), .ram_asleep(ram_asleep), .sleep_ram(sleep_ram),
+    .cfg_waitrequest(cfg_waitrequest), .cfg_write(cfg_write),
+    .cfg_address(cfg_address), .cfg_data(cfg_data)
+);
 
 /////////////////////////  BRAM SAVE/LOAD  /////////////////////////////
 
