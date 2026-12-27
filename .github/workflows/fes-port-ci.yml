@@ -6,6 +6,7 @@ on:
     branches: [fes]
 jobs:
   port:
-    uses: fes-system/fes/.github/workflows/port-ci.yml@port-workflows-v7
+    # FES with format-6 firmware slots and shell DDRAM validation.
+    uses: fes-system/fes/.github/workflows/port-ci.yml@255ec1fac4b275a27eae399b6b1db1dfb7700f1a
     with:
-      fes_ref: port-workflows-v7
+      fes_ref: 255ec1fac4b275a27eae399b6b1db1dfb7700f1a

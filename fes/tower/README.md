@@ -47,6 +47,13 @@ and the [32X hardware manual](https://consolemods.org/wiki/images/e/e9/32X_Hardw
 
 ## Loading and ownership
 
+The format-6 port declares an optional `sega32x` firmware slot.
+With a matching FES host and runtime, set `firmware.mister.sega32x`
+to a directory containing your own `32x_m_bios.bin` (2 KiB) and
+`32x_s_bios.bin` (1 KiB). This selects the adapter for BIN/CUE and
+CHD disc launches. Omit that setting for ordinary Mega-CD operation.
+The CD BIOS and save binding stay the same. No firmware is included.
+
 Load the CD BIOS or cartridge first. Keep RUN clear throughout the load.
 An optional file at FileIO index 6 then supplies the following bytes in
 ROM order. The first file word carries byte 0 in its low lane, as in the
@@ -107,9 +114,9 @@ This is a functional bus implementation. The execution engine does not
 reproduce the instruction timing of the SH-2 pipeline. The physical
 SH7604 bus pins are replaced by the FES memory clients. The tests cover
 the expansion's use of the peripherals and do not certify every bus
-mode, watchdog reset sequence or diagnostic feature. Cartridge saves,
-a public launcher option and firmware selection are outside this RTL
-change. Firmware startup and synthetic programs in simulation do not
-establish retail compatibility. Hardware acceptance requires the exact
+mode, watchdog reset sequence or diagnostic feature. The CD boot path
+does not launch or save cartridges. Firmware startup and synthetic
+programs in simulation do not establish retail compatibility.
+Hardware acceptance requires the exact
 pinned package, real drive and input, direct video and audio checks, and
 backup persistence with the kit's baseline restored.
