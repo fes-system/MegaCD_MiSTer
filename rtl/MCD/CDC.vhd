@@ -102,6 +102,10 @@ architecture rtl of CDC is
 	constant VALST : integer := 7;
 	
 	signal EN : std_logic;
+	-- Keep the decoder and host transfer enable identifiable in signoff.
+	-- Otherwise the fitter names this cone after different counter bits.
+	attribute keep : boolean;
+	attribute keep of EN : signal is true;
 	
 	signal AR : std_logic_vector(3 downto 0);
 	signal IFCTRL : std_logic_vector(7 downto 0);

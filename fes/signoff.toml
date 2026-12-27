@@ -17,12 +17,12 @@ and gates updates to the bus address selector."""
 rule = "LNT-30010"
 name = "cd-controller-enable"
 count = 1
-match = { 0 = '<emu>MCD\|(?:S68K\|P68K\|Vpai~0_ERTM|CDC\|IFSTAT\[5\]~ERTM|CDC\|WORD_CNT\[6\]~0_ERTM|CDC\|DBC\[7\]~2_ERTM)', 1 = '--', 2 = '<emu>MCD\|CDC\|DEC_WR\|SCLR', 3 = '<emu>MCD\|CDC\|(?:DT_EN|DTEN_N)\|ENA', 4 = '0', 5 = '1', 6 = '1[1-4]' }
-qualifier = """The fitter names this enable after the sub-CPU or retimed \
-CDC logic. In MCD/CDC.vhd, EN gates WORD_CNT and the decoder writes on \
-CLK. DEC_WR defaults low each edge and pulses on selected words. The same \
-enable gates the DBC byte count, DT_EN and DTEN_N. The observed fanouts have \
-one synchronous clear and 11 to 14 enables, with no asynchronous reset use."""
+match = { 0 = '<emu>MCD\|CDC\|EN', 1 = '--', 2 = '<emu>MCD\|CDC\|DEC_WR\|SCLR', 3 = '<emu>MCD\|CDC\|(?:DT_EN|DTEN_N)\|ENA', 4 = '0', 5 = '1', 6 = '1[1-4]' }
+qualifier = """In MCD/CDC.vhd, EN combines ENABLE with the two sub-CPU \
+clock enables. On CLK the decoder clears DEC_WR unless an enabled word \
+requires a write. The transfer logic uses EN to advance its state and \
+byte count and to update DT_EN and DTEN_N. The enable has one synchronous \
+clear and no asynchronous reset use."""
 
 [[basis]]
 rule = "FLP-40006"
