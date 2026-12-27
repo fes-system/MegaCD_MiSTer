@@ -3,8 +3,8 @@
 The [upstream](https://github.com/MiSTer-devel/MegaCD_MiSTer) mirror is
 `master`. The FES branch is `fes`. This is the CD expansion baseline for
 [fes-system/fes#1289](https://github.com/fes-system/fes/issues/1289).
-There is no 32X hardware in this build. A working launch needs a host
-drive service, a user-supplied regional CD BIOS and matching disc media.
+The [experimental 32X adapter](tower/README.md) stays disabled unless the
+host supplies expansion firmware. A CD launch needs a host drive service, a user-supplied regional CD BIOS and matching disc media.
 No BIOS or disc is included.
 
 ## Port changes
@@ -29,8 +29,8 @@ No BIOS or disc is included.
   widths, reset values and declarations remove Quartus Pro ambiguities.
 - The CDD bridge accepts a reply once after its three words. FileIO
   backpressure spaces successive CD data and audio writes so the receiving
-  edge detectors see each word. The upstream file indices and drive
-  commands remain unchanged.
+  edge detectors see each word. The existing CD file indices and drive
+  commands remain unchanged. The optional adapter uses index 6.
 - The runtime mounts internal backup RAM (8 KiB) through file index 5.
   Bit 17 requests a snapshot on Stop. The optional RAM cartridge and
   menu-triggered backup transfers are disabled so that only the session

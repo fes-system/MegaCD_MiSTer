@@ -18,6 +18,18 @@ extensions = [".cue", ".chd"]
 requires_media = true
 supports_saves = true
 
+# Only a configured pair opts CD sessions into the 32X. The Mega-CD
+# runtime streams both ROMs in this order as one file under reset.
+[[firmware.slots]]
+id = "sega32x"
+required = false
+delivery = "mister-ioctl"
+when_extensions = [".cue", ".chd"]
+files = [
+    { role = "master", target_index = 6, candidates = ["32x_m_bios.bin"], sizes = [2048] },
+    { role = "slave", target_index = 6, candidates = ["32x_s_bios.bin"], sizes = [1024] },
+]
+
 [presentation]
 family_label = "Sega CD"
 

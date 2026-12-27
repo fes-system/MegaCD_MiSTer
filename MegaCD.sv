@@ -33,6 +33,14 @@ wire [1:0] gun_mode;
 wire [35:0] EXT_BUS;
 reg dbg_menu = 0;
 wire rom_download;
+wire tower_present, tower_aden, tower_sel, tower_fault, tower_foreground;
+wire tower_overlay, tower_pixel_ce, tower_use_pwm, tower_ready, tower_held;
+wire [14:0] tower_colour;
+wire [15:0] tower_read, tower_l, tower_r;
+wire [24:1] tower_ram_addr;
+wire [15:0] tower_ram_data, port2_data;
+wire [1:0] tower_ram_we;
+wire tower_ram_rd, port2_busy;
 wire        gg_available;
 wire [3:0] r, g, b;
 wire gg_available1;
@@ -104,7 +112,7 @@ assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 
 assign LED_DISK  = {1'b1,MCD_LED_RED};
 assign LED_POWER = {1'b1,MCD_LED_GREEN};
-assign LED_USER  = rom_download | sav_pending;
+assign LED_USER  = rom_download | sav_pending | tower_fault;
 
 assign VGA_SCALER= 0;
 assign VGA_DISABLE = 0;
@@ -450,6 +458,10 @@ wire MCD_BANK23  = ~status[39] | ~dbg_menu;
 
 gen gen
 (
+    .TOWER_PRESENT(tower_present),
+    .TOWER_ADEN(tower_aden),
+    .TOWER_SEL(tower_sel),
+    .TOWER_FOREGROUND(tower_foreground),
 	.RESET_N(~reset),
 	.MCLK(clk_sys),
 	
@@ -495,7 +507,7 @@ gen gen
 	.HS(hs),
 	.HBL(hblank),
 	.VBL(vblank),
-	.BORDER(status[29]),
+	.BORDER(status[29] && !tower_present),
 	.CRAM_DOTS(status[10]),
 	.CE_PIX(ce_pix),
 	.FIELD(VGA_F1),
@@ -549,10 +561,10 @@ gen gen
 
 wire cofi_enable = status[47] || (status[48] && TRANSP_DETECT);
 
-assign GEN_VDI = !GEN_RAM_CE_N ? GEN_MEM_DO_R :
+assign GEN_VDI = tower_sel ? tower_read : !GEN_RAM_CE_N ? GEN_MEM_DO_R :
 					  !CART_DTACK_N ? CART_DO :
 					  MCD_DO;
-assign GEN_DTACK_N = MCD_DTACK_N & CART_DTACK_N;
+assign GEN_DTACK_N = tower_sel ? !tower_ready : MCD_DTACK_N & CART_DTACK_N;
 
 always @(posedge clk_sys) begin
 	reg old_bsy;
@@ -601,7 +613,7 @@ MCD MCD
 	.EXT_LDS_N(GEN_LDS_N),
 	.EXT_UDS_N(GEN_UDS_N),
 	.EXT_DTACK_N(MCD_DTACK_N),
-	.EXT_ASEL_N(GEN_ASEL_N),
+	.EXT_ASEL_N(GEN_ASEL_N | tower_sel),
 	.EXT_VCLK_CE(GEN_VCLK_CE),
 	.EXT_RAS2_N(GEN_RAS2_N),
 	.EXT_ROM_N(EXT_ROM_N),
@@ -695,8 +707,10 @@ end
 
 // FES: the DE25 shell captures samples in clk_sys and handles the clock
 // crossing. Its emu CLK_AUDIO input is tied low.
-assign AUDIO_L = (status[58:57] != 0) ? cmp_l : aud_l;
-assign AUDIO_R = (status[58:57] != 0) ? cmp_r : aud_r;
+wire [15:0] cd_left  = (status[58:57] != 0) ? cmp_l : aud_l;
+wire [15:0] cd_right = (status[58:57] != 0) ? cmp_r : aud_r;
+tower_mix mix_left(tower_use_pwm, cd_left, tower_l, AUDIO_L);
+tower_mix mix_right(tower_use_pwm, cd_right, tower_r, AUDIO_R);
 
 //ROM/RAM Cart
 
@@ -725,7 +739,7 @@ CART CART
 	.LDS_N(GEN_LDS_N),
 	.UDS_N(GEN_UDS_N),
 	.DTACK_N(CART_DTACK_N),
-	.ASEL_N(GEN_ASEL_N),
+	.ASEL_N(GEN_ASEL_N | tower_sel),
 	.VCLK_CE(GEN_VCLK_CE),
 	.CE0_N(GEN_CE0_N),
 	.CART_N(CART_CART_N),
@@ -747,14 +761,34 @@ always @(posedge clk_sys) begin
 	if(old_busy & ~tmpram_busy) rom_wait <= 0;
 end
 
-// FES: use_sdr was hard-wired high. No DDR controller is needed.
-assign DDRAM_CLK = 0;
-assign DDRAM_BURSTCNT = 0;
-assign DDRAM_ADDR = 0;
-assign DDRAM_RD = 0;
-assign DDRAM_DIN = 0;
-assign DDRAM_BE = 0;
-assign DDRAM_WE = 0;
+// FES: the expansion becomes visible only after a complete file 6.
+// Keep the backup path on the existing internal 8 KiB. Cartridge save RAM
+// is disabled in this port, so after ROM upload channel 2 is available.
+wire tower_loading = ioctl_download && ioctl_index == 8'd6;
+wire tower_owns_ram = tower_present && !rom_download;
+assign DDRAM_CLK = clk_sys;
+assign tmpram_din = port2_data[7:0];
+assign tmpram_busy = !tower_owns_ram && port2_busy;
+tower_exec_reset hold_sync(.clk(clk_sys), .hold(RESET), .held(tower_held));
+tower_adapter tower(
+    .clk(clk_sys), .reset(tower_held || region_wait || rom_download),
+    .held(tower_held), .clear(rom_download), .cartridge(rom_cart_mode),
+    .loading(tower_loading), .write(ioctl_wr),
+    .upload_addr(ioctl_addr), .upload_data(ioctl_data),
+    .present(tower_present), .fault(tower_fault), .aden(tower_aden),
+    .md_valid(tower_sel), .md_wr(!GEN_RNW), .vres(status[0] || buttons[1]),
+    .md_addr(GEN_VA), .md_lanes({!GEN_UDS_N, !GEN_LDS_N}),
+    .md_wdata(GEN_VDO), .md_ready(tower_ready), .md_rdata(tower_read),
+    .pal(PAL), .hblank, .vblank, .base_ce(ce_pix), .foreground(tower_foreground),
+    .pixel_ce(tower_pixel_ce), .overlay(tower_overlay), .colour(tower_colour),
+    .use_pwm(tower_use_pwm), .audio_left(tower_l), .audio_right(tower_r),
+    .memory_addr(tower_ram_addr), .memory_data(tower_ram_data),
+    .memory_rd(tower_ram_rd), .memory_we(tower_ram_we),
+    .memory_busy(port2_busy), .memory_q(port2_data),
+    .ddram_busy(DDRAM_BUSY), .ddram_addr(DDRAM_ADDR), .ddram_burstcnt(DDRAM_BURSTCNT),
+    .ddram_rd(DDRAM_RD), .ddram_we(DDRAM_WE), .ddram_din(DDRAM_DIN), .ddram_be(DDRAM_BE),
+    .ddram_dout(DDRAM_DOUT), .ddram_dout_ready(DDRAM_DOUT_READY)
+);
 
 //MCD PRGRAM, GEN ROM/RAM/CART RAM
 sdram sdram
@@ -785,14 +819,14 @@ sdram sdram
 	.busy1(GEN_MEM_BUSY),
 
 	//Load/Save: banks 0,1
-	.addr2( rom_download ? (rom_cart_mode ? {2'b00,ioctl_addr[22:1]} : {6'b011110,ioctl_addr[18:1]}) : //ROM  000000-7FFFFF/F00000-F7FFFF
+	.addr2(tower_owns_ram ? tower_ram_addr : rom_download ? (rom_cart_mode ? {2'b00,ioctl_addr[22:1]} : {6'b011110,ioctl_addr[18:1]}) : //ROM  000000-7FFFFF/F00000-F7FFFF
 								  {5'b01110,tmpram_lba[9:0],tmpram_addr}),    //CART RAM E00000-EFFFFF for sd_*
-	.din2(rom_download ? {ioctl_data[7:0],ioctl_data[15:8]} : {tmpram_dout,tmpram_dout}),
-	.dout2(tmpram_din),
-	.rd2(~rom_download & tmpram_req & ~bk_loading),
-	.wrl2(rom_download ? rom_wait : (tmpram_req & bk_loading)),
-	.wrh2(rom_download ? rom_wait : (tmpram_req & bk_loading)),
-	.busy2(tmpram_busy)
+	.din2(tower_owns_ram ? tower_ram_data : rom_download ? {ioctl_data[7:0],ioctl_data[15:8]} : {tmpram_dout,tmpram_dout}),
+	.dout2(port2_data),
+	.rd2(tower_owns_ram ? tower_ram_rd : (~rom_download & tmpram_req & ~bk_loading)),
+	.wrl2(tower_owns_ram ? tower_ram_we[0] : rom_download ? rom_wait : (tmpram_req & bk_loading)),
+	.wrh2(tower_owns_ram ? tower_ram_we[1] : rom_download ? rom_wait : (tmpram_req & bk_loading)),
+	.busy2(port2_busy)
 );
 
 
@@ -931,22 +965,23 @@ end
 // one native pixel for each VDP enable, including in interlace mode.
 assign CLK_VIDEO = clk_sys;
 assign VGA_SL = 0;
-assign CE_PIXEL = ce_pix;
+// An active expansion always covers 320 dots, also in H32.
+assign CE_PIXEL = tower_present ? tower_pixel_ce : ce_pix;
 
 wire [7:0] red, green, blue;
 
 cofi coffee (
 	.clk(clk_sys),
-	.pix_ce(ce_pix),
+	.pix_ce(CE_PIXEL),
 	.enable(cofi_enable),
 
 	.hblank(hblank),
 	.vblank(vblank),
 	.hs(hs),
 	.vs(vs),
-	.red(color_lut[r]),
-	.green(color_lut[g]),
-	.blue(color_lut[b]),
+	.red(tower_overlay ? {tower_colour[4:0],tower_colour[4:2]} : color_lut[r]),
+	.green(tower_overlay ? {tower_colour[9:5],tower_colour[9:7]} : color_lut[g]),
+	.blue(tower_overlay ? {tower_colour[14:10],tower_colour[14:12]} : color_lut[b]),
 
 	.hblank_out(hblank_c),
 	.vblank_out(vblank_c),
@@ -1003,7 +1038,7 @@ lightgun lightgun
 fes_region region_ctl (
     .clk_sys(clk_sys), .clk_ref(CLK_50M), .locked(locked),
     .header(rom_download && ioctl_wr && ioctl_addr == 25'h1F0),
-    .country(ioctl_data[7:0]), .mode(status[7:6]), .region(region),
+    .cartridge(ioctl_index[6]), .country(ioctl_data[7:0]), .mode(status[7:6]), .region(region),
     .rom_wait(rom_wait), .stalled(region_wait),
     .ram_ready(ram_ready), .ram_asleep(ram_asleep), .sleep_ram(sleep_ram),
     .cfg_waitrequest(cfg_waitrequest), .cfg_write(cfg_write),

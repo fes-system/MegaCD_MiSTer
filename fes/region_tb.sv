@@ -5,6 +5,7 @@ module region_tb;
     always #9.31 if (!stopped) clk_sys = !clk_sys;
     always #10 clk_ref = !clk_ref;
     reg locked = 1, ram_ready = 0, ram_asleep = 0, rom_wait = 0, header = 0;
+    reg cartridge = 0;
     reg [7:0] country;
     reg [1:0] mode;
     wire [1:0] region;
@@ -98,7 +99,19 @@ module region_tb;
         launch("E",2,1);
         launch("J",3,2);
         launch("E",1,0);
-        $display("PASS region header, deferred overrides, backpressure, PLL stop and memory restart");
+        launch("5",0,2); // CD BIOS keeps its original fallback
+        cartridge = 1;
+        launch("5",0,1); // USA and Japan
+        launch("4",0,1);
+        launch("1",0,0);
+        launch("8",0,2);
+        launch("C",0,1);
+        launch("E",0,2); // letter Europe, not a numeric mask
+        launch("9",0,0);
+        launch("5",3,2); // explicit PAL still wins
+        launch("J",0,0);
+        launch("U",0,1);
+        $display("PASS region header, cartridge masks, deferred overrides, backpressure, PLL stop and memory restart");
         $finish;
     end
     initial #100000 $fatal(1,"region timeout");

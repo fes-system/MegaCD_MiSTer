@@ -35,6 +35,11 @@
 
 module gen
 (
+    // FES: ownership of an optional 32X bus cycle follows ROM_SEL.
+    input         TOWER_PRESENT,
+    input         TOWER_ADEN,
+    output        TOWER_SEL,
+    output        TOWER_FOREGROUND,
 	input         RESET_N,
 	input         MCLK,
 	
@@ -393,6 +398,7 @@ vdp vdp
 	.RST_n(~reset),
 	.CLK(MCLK),
 
+	.FOREGROUND(TOWER_FOREGROUND),
 	.SEL(VDP_SEL),
 	.A({MBUS_A[4:1], 1'b0}),
 	.RNW(MBUS_RNW),
@@ -604,6 +610,11 @@ reg         MBUS_ASEL_N;
 reg  [15:0] NO_DATA;
 
 reg         ROM_SEL;
+wire tower_68k, tower_z80, tower_vdp;
+// Every other ROM_SEL case is below 800000. Only the cartridge vector
+// overlay also uses this part of the console's address space.
+assign TOWER_SEL = TOWER_PRESENT && ROM_SEL &&
+    (MBUS_A[23] || (!CART_N && TOWER_ADEN && MBUS_A[23:8] == 0));
 reg         RAM_SEL;
 reg         FDC_SEL;
 reg         TIME_SEL;
@@ -689,7 +700,7 @@ always @(posedge MCLK) begin
 					mstate <= MBUS_NOT_USED;
 					
 					//ROM: 000000-7FFFFF
-					if (!M68K_A[23]) begin
+					if (!M68K_A[23] || tower_68k) begin
 						ROM_SEL <= 1;
 						mstate <= MBUS_ROM_READ;
 					end
@@ -750,7 +761,7 @@ always @(posedge MCLK) begin
 					mstate <= MBUS_NOT_USED;
 					
 					//ROM: 000000-7FFFFF
-					if (!VBUS_A[23]) begin
+					if (!VBUS_A[23] || tower_vdp) begin
 						ROM_SEL <= 1;
 						mstate <= MBUS_ROM_READ;
 					end
@@ -774,7 +785,7 @@ always @(posedge MCLK) begin
 					mstate <= MBUS_NOT_USED;
 					
 					//ROM: 000000-7FFFFF
-					if (!BAR[23] && Z80_A[15]) begin
+					if ((!BAR[23] || tower_z80) && Z80_A[15]) begin
 						ROM_SEL <= 1;
 						mstate <= MBUS_ROM_READ;
 					end
@@ -1133,6 +1144,11 @@ end
 
 wire BANK_SEL = ZBUS_A[14:8] == 7'h60;
 reg [23:15] BAR;
+tower_window window_68k(TOWER_PRESENT, !CART_N, TOWER_ADEN, M68K_RNW, M68K_A, tower_68k);
+tower_window window_z80(TOWER_PRESENT, !CART_N, TOWER_ADEN, Z80_WR_N,
+                        {BAR[23:15], Z80_A[14:1]}, tower_z80);
+tower_window window_vdp(TOWER_PRESENT, !CART_N, TOWER_ADEN, 1'b1, VBUS_A, tower_vdp);
+
 
 always @(posedge MCLK) begin
 	if (reset) BAR <= 0;

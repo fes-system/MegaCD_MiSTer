@@ -43,7 +43,7 @@ def main():
     # sample outputs, the status bus and the core clock.
     subprocess.run(["iverilog", *(["-B", ivl] if ivl else []), "-g2012", "-i",
                     "-I", shell, "-s", "audio_tb", "-o", "audio.vvp",
-                    "emu_audio.sv", src / "audio_tb.sv"], cwd=args.work, check=True)
+                    "emu_audio.sv", src / "tower/tower_mix.sv", src / "audio_tb.sv"], cwd=args.work, check=True)
     subprocess.run(["vvp", *(["-M", ivl] if ivl else []), "audio.vvp"],
                    cwd=args.work, check=True, timeout=15)
 
