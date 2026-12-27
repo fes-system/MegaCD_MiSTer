@@ -65,6 +65,28 @@ module cache_tb;
     task automatic read_through(input [31:0] location, input integer count);
         run(location, 0, 0, location ^ 32'hdeadbeef, count);
     endtask
+    // Alternate locations before a partial store. The old bytes must come
+    // from this address, even when the previous operation touched another way.
+    task automatic byte_writes(input [31:0] location, input [31:0] neighbor,
+                               input integer external_beats);
+        logic [31:0] prior_word, update_word, expected;
+        begin
+            for (integer m = 1; m < 16; m = m + 1) begin
+                prior_word = 32'h36c5807f ^ location ^ (m * 32'h01010101);
+                update_word = ~prior_word;
+                expected = prior_word;
+                for (integer n = 0; n < 4; n = n + 1)
+                    if (m[n]) expected[n*8 +: 8] = update_word[n*8 +: 8];
+                run(location, 15, prior_word, 0, external_beats);
+                run(neighbor, 15, 32'ha1b2c3d4, 0, external_beats);
+                run(location, m[3:0], update_word, 0, external_beats);
+                if (cycles != (external_beats == 0 ? 2 : 5))
+                    $fatal(1, "masked write latency %d at %08x", cycles, location);
+                run(location, 0, 0, expected, 0);
+                run(neighbor, 0, 0, 32'ha1b2c3d4, 0);
+            end
+        end
+    endtask
     initial begin
         total = 0; reset = 1; tick(); reset = 0;
         read_through(8, 1);
@@ -123,6 +145,17 @@ module cache_tb;
         read_through(32'h000, 4);
         run(32'hc0000400, 0, 0, 32'h01234567, 0);
         run(32'hc0000008, 0, 0, 32'habcdef01, 0);
+        clear();
+        two_way = 0;
+        for (integer i = 0; i < 1024; i = i + 1)
+            byte_writes(32'hc0000000 + 4*i, 32'hc0000000 + 4*(i ^ 1023), 0);
+        // Four conflicting lines fill the four ways. Exercise each word as
+        // a write-through hit with three external wait states.
+        for (integer i = 0; i < 4; i = i + 1)
+            read_through(i * 1024, 4);
+        for (integer i = 0; i < 4; i = i + 1)
+            for (integer j = 0; j < 4; j = j + 1)
+                byte_writes(i * 1024 + 4*j, (3-i) * 1024 + 4*(3-j), 1);
         $display("PASS SH-2 cache %0d operations with waits", total);
         $finish;
     end

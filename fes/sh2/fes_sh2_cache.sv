@@ -103,6 +103,7 @@ module fes_sh2_cache(
 
     wire [31:0] data_in = phase == FILL ? bus_rdata : wdata;
     wire [7:0] word_addr = bus_addr[9:2];
+    wire [31:0] mask = {{8{lanes[3]}}, {8{lanes[2]}}, {8{lanes[1]}}, {8{lanes[0]}}};
     for (genvar bank = 0; bank < 4; bank = bank + 1) begin : way
         reg [63:0] live;
         reg [18:0] labels [0:63];
@@ -116,14 +117,15 @@ module fes_sh2_cache(
         wire install = commit_fill && replace_way == bank;
         always @(posedge clk) begin
             label_q <= labels[row];
-            word_q <= words[word_addr];
+            if (phase == IDLE) word_q <= words[word_addr];
             if (reset || purge) live <= 0;
             else if (evict && wr && ready && hits[bank]) live[row] <= 0;
             else if (upload_tag || install) live[row] <= install || addr[2];
             if (upload_tag || install) labels[row] <= tag;
-            for (integer b = 0; b < 4; b = b + 1)
-                if (filling || (writing && lanes[b]))
-                    words[word_addr][8*b +: 8] <= data_in[8*b +: 8];
+            // Partial stores follow lookup, so the complete old word
+            // remains stable through any external write stalls.
+            if (writing || filling)
+                words[word_addr] <= filling ? data_in : (data_in & mask) | (word_q & ~mask);
         end
         assign hits[bank] = live[row] && label_q == tag;
         assign present[bank] = live[row];

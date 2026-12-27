@@ -51,3 +51,187 @@ match = { 0 = '<emu>hps_io\|ioctl_(?:download|index\[[1-5]\])(?:~\d*DUPLICATE)?'
 qualifier = """Placement advisory for FileIO selection. The registered download \
 and index fields select BIOS, sector, audio and backup transfers across the \
 machine in clk_sys. The build still checks setup and hold for every use."""
+
+# Placement advisories from the combined fit. The fitter can report
+# different registers or copies. Each group is bounded by the controls
+# seen on these paths. All endpoints still have to meet timing.
+
+[[basis]]
+rule = "TMC-20602"
+name = "sdram-ready-fanout"
+count = 10
+minimum = 0
+match = { 0 = '<emu>sdram\|(?:pause\[[0-4]\]|step\[[0-3]\]|settle\[14\])(?:~\d*DUPLICATE)?' }
+qualifier = """rtl/sdram.sv asserts ram_ready when initialization and self-refresh exit \
+have finished. The five pause bits, four command steps and settle counter \
+MSB feed that test. fes/region.sv holds the console and adapter until the \
+RAM is ready."""
+
+[[basis]]
+rule = "TMC-20602"
+name = "region-idle-fanout"
+count = 1
+minimum = 0
+match = { 0 = '<emu>region_ctl\|load\.IDLE(?:~\d*DUPLICATE)?' }
+qualifier = """In fes/region.sv leaving IDLE stalls ROM transfer and holds both machines \
+across the clock change. MegaCD.sv uses region_wait in the console and \
+adapter reset paths."""
+
+[[basis]]
+rule = "TMC-20602"
+name = "genesis-reset-fanout"
+count = 1
+minimum = 0
+match = { 0 = '<emu>gen\|reset(?:~\d*DUPLICATE)?' }
+qualifier = """GEN/gen.sv registers reset on MCLK. The register feeds the console \
+processors, bus and VDP. The separate LNT-30010 row still binds its clear \
+and enable destinations."""
+
+[[basis]]
+rule = "TMC-20602"
+name = "adapter-hold-fanout"
+count = 1
+minimum = 0
+match = { 0 = '<emu>hold_sync\|level\[1\](?:~\d*DUPLICATE)?' }
+qualifier = """tower_exec_reset synchronizes the shell hold level into clk_sys. Only the \
+second stage fans out to the adapter reset and firmware loader. The \
+synchronizer stays intact."""
+
+[[basis]]
+rule = "TMC-20602"
+name = "adapter-firmware-fanout"
+count = 1
+minimum = 0
+match = { 0 = '<emu>tower\|firmware\|loaded(?:~\d*DUPLICATE)?' }
+qualifier = """tower_rom asserts loaded after checking the length and addresses of the \
+firmware upload. It selects the adapter and holds it inactive when firmware \
+is absent."""
+
+[[basis]]
+rule = "TMC-20602"
+name = "adapter-sh-reset-fanout"
+count = 2
+minimum = 0
+match = { 0 = '<emu>tower\|system_regs\|(?:aden|release_sh)(?:~\d*DUPLICATE)?' }
+qualifier = """The 68000 writes ADEN and the SH reset release bit in tower_registers. Both \
+SH7604s are held in reset until the console has enabled the adapter and \
+released the processors."""
+
+# FLP-10000 reports unused capacity in individual M20Ks. Names, widths,
+# utilization and counts below follow the Quartus Pro 26.3 RAM summary.
+# The shared shell reviews its own window and DDRAM queues separately.
+
+[[basis]]
+rule = "FLP-10000"
+name = "sh-register-file"
+count = 4
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '512', 2 = '2\.5', 3 = '<emu>tower\|processor\[[01]\]\.chip\|cpu\|r_rtl1?_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """fes_sh2 holds sixteen 32-bit general registers. The fitter replicates the \
+array for the read ports, with two 512-bit copies for each of the two \
+processors. Each write updates both copies."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "sh-tag-array"
+count = 8
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '1216', 2 = '5\.9', 3 = '<emu>tower\|processor\[[01]\]\.chip\|cache\|way\[[0-3]\]\.labels_rtl_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """Each of four ways in each fes_sh2_cache compares a 19-bit tag at one of 64 \
+rows. The eight arrays use 1216 bits each. Valid bits are stored \
+separately."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "sh-replacement-state"
+count = 2
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '384', 2 = '1\.9', 3 = '<emu>tower\|processor\[[01]\]\.chip\|cache\|ages_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """Each fes_sh2_cache stores the six pairwise LRU bits for each of 64 rows. \
+These two 384-bit memories are indexed alongside the tags."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "adapter-dreq-fifo"
+count = 1
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '128', 2 = '0\.6', 3 = '<emu>tower\|system_regs\|fifo_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """The transfer FIFO in tower_registers holds eight 16-bit words. Its read and \
+write indices select the two groups of four words exchanged between the \
+console and the SH DMA controller."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "z80-register-file"
+count = 2
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '64', 2 = '0\.3', 3 = '<emu>gen\|Z80\|u0\|Regs\|Regs[HL]_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """GEN/T80/T80_Reg.vhd holds the high and low bytes of eight Z80 register \
+pairs in separate arrays. Each 8 by 8 array occupies a block."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "vdp-fifo-address"
+count = 1
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '68', 2 = '0\.3', 3 = '<emu>gen\|vdp\|FIFO_ADDR_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """GEN/vdp.vhd queues four 17-bit destination addresses. The FIFO write and \
+read positions select an address alongside its data."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "vdp-fifo-data"
+count = 1
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '64', 2 = '0\.3', 3 = '<emu>gen\|vdp\|FIFO_DATA_rtl_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """The four 16-bit FIFO_DATA entries in GEN/vdp.vhd supply the write data and \
+the bits retained during a partial VDP read. One fitted copy is 4 by 16."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "vdp-fifo-data-control"
+count = 1
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '76', 2 = '0\.4', 3 = '<emu>gen\|vdp\|FIFO_DATA_rtl1_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """GEN/vdp.vhd reads queued data and decodes the target for a write using \
+FIFO_RD_POS. The second fitted FIFO_DATA memory is four entries of 19 bits."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "vdp-colours"
+count = 1
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '576', 2 = '2\.8', 3 = '<emu>gen\|vdp\|cram\|ram\|bank\[0\]\.ram_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """GEN/vdp.vhd addresses 64 nine-bit colour entries. The fitted memory holds \
+all 576 bits."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "vdp-scroll"
+count = 2
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '352', 2 = '1\.7', 3 = '<emu>gen\|vdp\|vsram[01]\|ram\|bank\[0\]\.ram_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """GEN/vdp.vhd has two vertical scroll arrays. Each holds 32 eleven-bit values \
+in its own block."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "vdp-sprite-bank-0"
+count = 1
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '1024', 2 = '5', 3 = '<emu>gen\|vdp\|obj_cache\|ram0\|bank\[0\]\.ram_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """The VDP object cache holds 128 entries per byte lane. The fitter retains 8 \
+bits per entry in ram0 for a total of 1024 bits."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "vdp-sprite-bank-1"
+count = 1
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '256', 2 = '1\.2', 3 = '<emu>gen\|vdp\|obj_cache\|ram1\|bank\[0\]\.ram_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """The VDP object cache holds 128 entries per byte lane. The fitter retains 2 \
+bits per entry in ram1 for a total of 256 bits."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "vdp-sprite-bank-2"
+count = 1
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '896', 2 = '4\.4', 3 = '<emu>gen\|vdp\|obj_cache\|ram2\|bank\[0\]\.ram_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """The VDP object cache holds 128 entries per byte lane. The fitter retains 7 \
+bits per entry in ram2 for a total of 896 bits."""
+
+[[basis]]
+rule = "FLP-10000"
+name = "vdp-sprite-bank-3"
+count = 1
+match = { 0 = 'M20K_X\d+_Y\d+_N\d+', 1 = '512', 2 = '2\.5', 3 = '<emu>gen\|vdp\|obj_cache\|ram3\|bank\[0\]\.ram_rtl_0\|auto_generated\|altera_syncram_impl1\|ALTERA_SYNCRAM' }
+qualifier = """The VDP object cache holds 128 entries per byte lane. The fitter retains 4 \
+bits per entry in ram3 for a total of 512 bits."""
