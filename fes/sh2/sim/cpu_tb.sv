@@ -6,7 +6,7 @@ module cpu_tb;
     bit [3:0] irq_level;
     bit [7:0] irq_vector;
     bit [31:0] rdata;
-    wire valid, wr, fetch, locked, irq_accept, sleeping, execute;
+    wire valid, wr, fetch, locked, tas_read, irq_accept, sleeping, execute;
     wire [31:0] addr, wdata, pc;
     wire [15:0] insn;
     wire [3:0] lanes;
@@ -91,6 +91,27 @@ module cpu_tb;
         end
     endtask
 
+    // Table 4.10. Raise the interrupt at the next fetch, including
+    // cases where the special register transfer itself had to wait.
+    task automatic inhibit(input [15:0] op, input bit nonmaskable);
+        begin
+            setup(0, 'h1000, 0, 0, op);
+            mem[67] = {op, 16'h7201}; // ADD #1,R2
+            mem[68] = {16'h7202, SLEEP};
+            mem[1024] = 0;
+            mem[72] = 'h200;
+            mem[11] = 'h200;
+            mem[1024+72] = 'h200; // LDC R1,VBR
+            mem[1024+11] = 'h200;
+            while (!(fetch && pc == 'h10e)) tick();
+            if (nonmaskable) nmi = 1;
+            else begin irq_level = 8; irq_vector = 72; end
+            finish_program();
+            check(acks, 1);
+            check(dut.r[2], 1);
+            check(mem[4094], 'h110);
+        end
+    endtask
     reg [31:0] a, b, c;
     reg signed [63:0] x, y;
     reg [63:0] ux, uy;
@@ -183,6 +204,22 @@ module cpu_tb;
         finish_program();
         check(dut.r[1], 37); check(mem[4094], 'h118);
         check(dut.sp, 'h4000); check(dut.sr, 0); check(acks, 1);
+
+        for (integer group = 0; group < 3; group++) begin
+            inhibit(16'h0102 + group*16, 0); // STC
+            inhibit(16'h010a + group*16, 0); // STS
+            inhibit(16'h4102 + group*16, 0); // STS.L
+            inhibit(16'h4103 + group*16, 0); // STC.L
+            inhibit(16'h4106 + group*16, 0); // LDS.L
+            inhibit(16'h4107 + group*16, 0); // LDC.L
+            inhibit(16'h410a + group*16, 0); // LDS
+            inhibit(16'h410e + group*16, 0); // LDC
+        end
+        inhibit(16'h4122, 1);
+        // The instruction after STC may still raise an address error.
+        setup(0, 0, 'h1001, 0, 16'h0102);
+        mem[67] = 32'h01026126;
+        fault(9, 'h10e);
 
         setup(0, 0, 0, 1, 16'hffff); fault(4, 'h10c);
         setup(0, 0, 0, 0, 16'ha004);

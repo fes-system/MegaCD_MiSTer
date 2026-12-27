@@ -4,7 +4,7 @@
 // write at e.g. offset 0 is data[31:24], including narrow peripheral cycles.
 module fes_sh2 (
     input  wire        clk, reset, manual_reset, stop_multiply,
-    output wire        valid, wr, fetch, locked,
+    output wire        valid, wr, fetch, locked, tas_read,
     output wire [31:0] addr, wdata,
     output wire [3:0]  lanes,
     input  wire        ready,
@@ -97,6 +97,7 @@ module fes_sh2 (
                    state == PUSH_PC || state == PUSH_SR || state == VECTOR);
     assign wr = (state == DATA && action == STORE) || state == MODIFY ||
                 state == PUSH_PC || state == PUSH_SR;
+    assign tas_read = state == DATA && action == TEST_SET;
     assign locked = (state == DATA && action >= TEST_SET && action <= LOGIC_OR)
                     || state == MODIFY;
     assign addr = fetch ? pc : state == START_PC ? vector_addr :
@@ -113,8 +114,8 @@ module fes_sh2 (
                    width_code == B ? {4{payload[7:0]}} :
                    width_code == W ? {2{payload[15:0]}} : payload;
     assign sleeping = state == ASLEEP;
-    wire interrupt = !slot && !defer_irq && (irq_level > sr[7:4]);
-    wire exception_pending = !slot && (nmi || dma_error || breakpoint || interrupt);
+    wire interrupt = !defer_irq && (nmi || irq_level > sr[7:4]);
+    wire exception_pending = !slot && (dma_error || breakpoint || interrupt);
     assign execute = state == EXEC && !exception_pending;
 
     reg [31:0] pc_d;
@@ -239,12 +240,17 @@ module fes_sh2 (
             state_d = PRODUCT;
         end
     endtask
-    task automatic set_status(input [9:0] value);
-        begin
-            sr_d = value[9:0] & 10'h3f3;
-            defer_irq_d = 1;
-        end
-    endtask
+    // SH7604 table 4.10. All control/system register transfers defer
+    // interrupts through the following instruction, including the memory
+    // forms. Faults still enter trap() and clear the deferral.
+    function automatic inhibit_interrupt(input [15:12] group, input [7:0] code);
+        case ({group, code[3:0]})
+            8'h02, 8'h0a,               // STC, STS
+            8'h42, 8'h43, 8'h46, 8'h47, // STS.L, STC.L, LDS.L, LDC.L
+            8'h4a, 8'h4e: inhibit_interrupt = code[7:4] <= 2; // LDS, LDC
+            default: inhibit_interrupt = 0;
+        endcase
+    endfunction
 
     always @(posedge clk) begin
         if (gpr_we) r[gpr_sel] <= gpr_data;
@@ -359,7 +365,7 @@ module fes_sh2 (
                 if (increment) put(pointer, ea + step);
                 case (action)
                     GENERAL: put(dest, loaded);
-                    SYS_SR: set_status(loaded[9:0]);
+                    SYS_SR: sr_d = loaded[9:0] & 10'h3f3;
                     SYS_GBR: gbr_d = loaded;
                     SYS_VBR: vbr_d = loaded;
                     SYS_MACH: mach_d = loaded;
@@ -418,7 +424,7 @@ module fes_sh2 (
                 defer_irq_d = 0;
                 if (exception_pending) begin
                     if (dma_error) trap(10, pc);
-                    else if (nmi) begin
+                    else if (nmi && !defer_irq) begin
                         trap(11, pc);
                         sr_d[7:4] = 15;
                     end else if (breakpoint) trap(12, pc);
@@ -430,6 +436,7 @@ module fes_sh2 (
                 end else if (state == EXEC) begin
                     state_d = FETCH;
                     pc_d = next_pc;
+                    defer_irq_d = inhibit_interrupt(insn[15:12], insn[7:0]);
                     slot_d = 0;
                     case (insn[15:12])
                         4'h0: casez (insn[11:0])
@@ -519,7 +526,7 @@ module fes_sh2 (
                             8'h09: put(n, rn >> 2);
                             8'h0a: mach_d = rn;
                             8'h0b: branch(rn, 1);
-                            8'h0e: set_status(rn[9:0]);
+                            8'h0e: sr_d = rn[9:0] & 10'h3f3;
                             8'h10: begin put(n, rn - 1); sr_d[0] = rn == 1; end
                             8'h11: sr_d[0] = !rn[31];
                             8'h12: push(macl, L);

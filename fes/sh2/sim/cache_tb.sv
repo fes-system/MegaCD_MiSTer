@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 module cache_tb;
-    bit clk, reset, purge, valid, wr, fetch, enable, two_way, no_data_fill, no_code_fill;
+    bit clk, reset, purge, valid, wr, fetch, tas_read, enable, two_way, no_data_fill, no_code_fill;
     bit [1:0] tag_way;
     bit [31:0] addr, wdata;
     bit [3:0] lanes;
@@ -31,7 +31,7 @@ module cache_tb;
                        input [31:0] expected, input integer count);
         bit done;
         begin
-            valid = 1; addr = address; wr = |mask; lanes = wr ? mask : 4'hf;
+            valid = 1; addr = address; wr = |mask; lanes = wr ? mask : tas_read ? 4'b0010 : 4'hf;
             wdata = data; cycles = 0; transfers = 0; stalls = 3; done = 0;
             while (!done && cycles < 60) begin
                 #1;
@@ -77,6 +77,19 @@ module cache_tb;
         read_through(4, 0);
         run(8, 4'b0010, 32'h00005a00, 0, 1);
         run(8, 0, 0, 32'hdead5ae7, 0);
+        // A second processor has modified the shared byte behind
+        // this cache. TAS must see the external byte, even on a hit.
+        tas_read = 1;
+        read_through(8, 1);
+        tas_read = 0;
+        run(8, 4'b0010, 32'h0000be00, 0, 1);
+        read_through(8, 0);
+        // A TAS miss neither fills a line nor issues a burst.
+        tas_read = 1;
+        read_through(32'h38, 1);
+        tas_read = 0;
+        read_through(32'h38, 4);
+        run(8, 4'b0010, 32'h00005a00, 0, 1);
         read_through(32'h20000008, 1);
         run(32'h20000008, 15, 0, 0, 1);
         run(8, 0, 0, 32'hdead5ae7, 0);

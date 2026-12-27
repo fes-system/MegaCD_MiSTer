@@ -164,6 +164,50 @@ static void reset_program(Bytes &v, unsigned cpu, uint32_t key) {
     put32(v, p + 0x68, 0x20004020 + 4 * cpu);
 }
 
+// Both CPUs cache the same zero before either attempts TAS.B. Their
+// separate ready flags let the console release both contenders together.
+static void contend() {
+    d.reset = d.held = d.clear = 1;
+    tick();
+    d.clear = 0;
+    Bytes image(3072);
+    for (unsigned cpu = 0; cpu < 2; ++cpu) {
+        unsigned p = cpu * 2048;
+        put32(image, p, 0x40);
+        put32(image, p + 4, 0x06030000 + cpu * 4096);
+        put32(image, p + 0x40, 0xd10fe001); // CCR address, MOV #1,R0
+        put32(image, p + 0x44, 0x2100d20f); // enable cache, load semaphore address
+        put32(image, p + 0x48, 0xd30fd410); // load own flag and release addresses
+        put32(image, p + 0x4c, 0x6122e033); // MOV.L @R2,R1 / MOV #0x33,R0
+        put32(image, p + 0x50, 0x23016042); // signal ready / read release
+        put32(image, p + 0x54, 0x200889fc); // TST R0,R0 / BT $52
+        put32(image, p + 0x58, 0x421b0029); // TAS.B @R2 / MOVT R0
+        put32(image, p + 0x5c, 0x23017302); // publish T / ADD #2,R3
+        put32(image, p + 0x60, 0x60202301); // publish sign-extended cached byte
+        put32(image, p + 0x64, 0x001b0009); // SLEEP / NOP
+        put32(image, p + 0x80, 0xfffffe92);
+        put32(image, p + 0x84, 0x06020000);
+        put32(image, p + 0x88, 0x20004020 + 4 * cpu);
+        put32(image, p + 0x8c, 0x2000402c);
+    }
+    upload(image);
+    put32(ram, 0x20000, 0);
+    unsigned before = reads;
+    d.held = d.reset = 0;
+    tick();
+    md(0xa15100, 3);
+    for (int i = 0; i < 1000; ++i) tick();
+    check(md(0xa15120) == 0x33 && md(0xa15124) == 0x33, "barrier");
+    check(reads == before + 16, "both caches must be warm");
+    md(0xa1512c, 1);
+    for (int i = 0; i < 1000; ++i) tick();
+    unsigned first = md(0xa15120);
+    unsigned second = md(0xa15124);
+    check(first + second == 1 && ram.at(0x20000) == 0x80, "two TAS owners or none");
+    check(md(0xa15122) == 0xff80 && md(0xa15126) == 0xff80, "stale TAS write");
+    check(reads == before + 18, "TAS reads must bypass the caches");
+}
+
 static void raster(unsigned mode, bool shift, bool priority) {
     constexpr unsigned fb0 = 0x840000, vdp = 0xa15180;
     d.vblank = 1;
@@ -261,6 +305,7 @@ int main() {
     raster(1, true, true);
     raster(2, false, false);
     raster(3, false, true);
+    contend();
 
     d.reset = d.held = d.clear = 1;
     tick();

@@ -5,7 +5,7 @@ module fes_sh2_cache(
     input  wire clk, reset, purge,
     input  wire [1:0] tag_way,
     input  wire two_way, no_data_fill, no_code_fill, enable,
-    input  wire valid, wr, fetch,
+    input  wire valid, wr, fetch, tas_read,
     input  wire [31:0] addr, wdata,
     input  wire [3:0] lanes,
     output wire ready,
@@ -21,7 +21,10 @@ module fes_sh2_cache(
     wire [5:0] row = addr[9:4];
     wire [18:0] tag = addr[28:10];
     wire [2:0] region = addr[31:29];
-    wire cacheable = region == 0 && enable;
+    // A cached semaphore can be stale. TAS.B takes its read straight
+    // to the locked bus without touching the tags or allocating a line.
+    // The following write still updates a matching entry (section 8.4.4).
+    wire cacheable = region == 0 && enable && !tas_read;
     wire evict = region == 2;
     wire tags = region == 3;
     wire scratch = region == 6;

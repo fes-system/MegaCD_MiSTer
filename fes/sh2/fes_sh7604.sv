@@ -20,7 +20,7 @@ module fes_sh7604 #(parameter bit SECONDARY = 0) (
 );
     wire watchdog_reset, watchdog_manual;
     wire init = reset || watchdog_reset;
-    wire cpu_valid, cpu_wr, cpu_fetch, cpu_locked, cpu_ready;
+    wire cpu_valid, cpu_wr, cpu_fetch, cpu_locked, cpu_ready, tas_read;
     wire [31:0] cpu_addr, cpu_wdata, cpu_rdata;
     wire [3:0] cpu_lanes;
     wire [3:0] irq_level;
@@ -34,7 +34,7 @@ module fes_sh7604 #(parameter bit SECONDARY = 0) (
     fes_sh2 cpu (
         .clk, .reset(init), .manual_reset(manual_reset || (watchdog_reset && watchdog_manual)),
         .stop_multiply(standby[3]),
-        .valid(cpu_valid), .wr(cpu_wr), .fetch(cpu_fetch), .locked(cpu_locked),
+        .valid(cpu_valid), .wr(cpu_wr), .fetch(cpu_fetch), .locked(cpu_locked), .tas_read,
         .addr(cpu_addr), .wdata(cpu_wdata), .lanes(cpu_lanes),
         .ready(cpu_ready), .rdata(cpu_rdata),
         .irq_level, .irq_vector({1'b0, irq_vector}), .nmi, .dma_error, .breakpoint,
@@ -47,7 +47,7 @@ module fes_sh7604 #(parameter bit SECONDARY = 0) (
     fes_sh2_cache cache (
         .clk, .reset(init), .purge, .tag_way(ccr[7:6]), .two_way(ccr[3]),
         .no_data_fill(ccr[2]), .no_code_fill(ccr[1]), .enable(ccr[0]),
-        .valid(cpu_valid), .wr(cpu_wr), .fetch(cpu_fetch),
+        .valid(cpu_valid), .wr(cpu_wr), .fetch(cpu_fetch), .tas_read,
         .addr(cpu_addr), .wdata(cpu_wdata), .lanes(cpu_lanes),
         .ready(cpu_ready), .rdata(cpu_rdata),
         .bus_valid(cache_valid), .bus_wr(cache_wr), .bus_addr(cache_addr),
