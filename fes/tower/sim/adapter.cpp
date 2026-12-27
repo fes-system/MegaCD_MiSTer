@@ -10,6 +10,7 @@
 using Bytes = std::vector<uint8_t>;
 static Vtower_adapter d;
 static uint32_t clocks, reads, writes, scan_reads;
+static uint32_t deadline = 500000;
 static uint32_t seed = 0x7ab342c1;
 static Bytes ram(1 << 18, 0x33), rom(1 << 22, 0xff);
 static std::vector<uint64_t> fb(32768);
@@ -111,7 +112,7 @@ static void tick() {
     d.eval();
     d.clk = 1;
     d.eval();
-    check(++clocks < 500000, "timeout");
+    check(++clocks < deadline, "timeout");
 }
 
 static uint16_t md(uint32_t address, int value = -1, unsigned lanes = 3) {
@@ -208,33 +209,39 @@ static void contend() {
     check(reads == before + 18, "TAS reads must bypass the caches");
 }
 
-static void raster(unsigned mode, bool shift, bool priority, bool late = false) {
+static void raster(unsigned mode, bool shift, bool priority, unsigned delay = 0) {
     constexpr unsigned fb0 = 0x840000, vdp = 0xa15180;
+    // Distinct row pointers and colours on alternating pages expose
+    // stale prefetch data even when the previous image had the same mode.
+    static unsigned pass;
+    const unsigned row = ++pass & 1 ? 0xff59 : 0x0141;
+    const unsigned a = 0x0111 + (pass & 15), b = 0x8222 + (pass & 15);
     d.vblank = 1;
     d.hblank = 1;
     md(vdp, 0);
     md(vdp + 2, shift);
-    md(0xa15202, 0x0111);
-    md(0xa15204, 0x8222);
+    md(0xa15202, a);
+    md(0xa15204, b);
     md(0xa15202, 0x3333, 1);
-    check(md(0xa15202) == 0x111, "byte access changed palette");
-    // Word zero is both the row descriptor and direct-colour pixel 167.
-    md(fb0, 0xff59);
+    check(md(0xa15202) == a, "byte access changed palette");
+    // The wrapping row shares its descriptor with direct-colour pixel 167.
+    md(fb0, row);
     for (unsigned i = 0; i < 320; ++i) {
-        unsigned word = mode == 2 ? ((i & 1) ? 0x8222 : 0x111) :
+        unsigned word = mode == 2 ? ((i & 1) ? b : a) :
                         mode == 1 ? 0x0102 : ((i & 1) ? 0x0302 : 0x0301);
-        if (i != 167) md(fb0 + 2 * ((0xff59 + i) & 0xffff), word);
+        unsigned address = (row + i) & 0xffff;
+        if (address) md(fb0 + 2 * address, word);
     }
     // A blank display can switch banks after both rows are already
     // prefetched. The first dot must use the new bank's descriptor.
-    if (late) {
+    if (delay) {
         d.vblank = 0;
-        for (int i = 0; i < 540; ++i) tick();
+        for (unsigned i = 0; i < delay; ++i) tick();
     }
     md(vdp + 10, (md(vdp + 10) ^ 1) & 1);
     md(vdp, (priority << 13) | mode);
     d.vblank = 0;
-    for (int i = 0; i < (late ? 300 : 860); ++i) tick();
+    for (unsigned i = delay; i < 850; ++i) tick();
     d.hblank = 0;
     for (int c = 0; c < 2560; ++c) {
         unsigned x = c / 8;
@@ -244,7 +251,8 @@ static void raster(unsigned mode, bool shift, bool priority, bool late = false) 
         check(d.pixel_ce == (c % 8 == 0), "dot cadence");
         if (d.pixel_ce) {
             bool second = mode == 3 ? (x / 4) & 1 : (x + shift) & 1;
-            unsigned expected = mode == 2 && x == 167 ? 0x7f59 : second ? 0x222 : 0x111;
+            unsigned expected = mode == 2 && row + x == 0x10000 ? row & 0x7fff :
+                                second ? b & 0x7fff : a;
             if (d.colour != expected)
                 std::fprintf(stderr, "mode=%u shift=%d x=%u colour=%04x overlay=%d fault=%d\n",
                              mode, shift, x, d.colour, d.overlay, d.fault);
@@ -311,8 +319,17 @@ int main() {
     raster(1, true, true);
     raster(2, false, false);
     raster(3, false, true);
-    raster(1, true, true, true);
-    raster(2, false, false, true);
+    // Spend up to 5,000 clocks on each additional row. Keep the
+    // timeout for the other tests independent of the sweep.
+    unsigned remaining = deadline - clocks;
+    for (unsigned delay = 1; delay <= 850; ++delay) {
+        for (unsigned mode : {1u, 2u, 3u}) {
+            deadline = clocks + 5000;
+            raster(mode, mode == 1 && (delay & 1), delay & 2, delay);
+        }
+    }
+    deadline = clocks + remaining;
+    std::puts("PASS 2550 framebuffer flips across packed, direct and run-length modes");
     contend();
 
     d.reset = d.held = d.clear = 1;

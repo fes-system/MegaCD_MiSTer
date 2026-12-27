@@ -105,7 +105,11 @@ It checks the source manifest, instruction execution under stalls, cache,
 division and DMA, timers, serial, watchpoints, IRQ routing, PWM, the DREQ
 FIFO and the complete adapter. The C++ test supplies two small reset
 programs, models both memory ports with variable waits and checks video
-pixels against independently generated rows. Run the existing
+pixels against independently generated rows. It flips the display at 850
+offsets in horizontal blanking in each of the three active modes. The
+two banks use different descriptors, with one row wrapping through zero.
+The fork runs these tests after the FES port check on every PR.
+Run the existing
 [Mega-CD regressions](../README.md#simulation) as well.
 
 ## Limits
