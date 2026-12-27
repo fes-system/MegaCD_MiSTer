@@ -4,8 +4,10 @@ The [upstream](https://github.com/MiSTer-devel/MegaCD_MiSTer) mirror is
 `master`. The FES branch is `fes`. This is the CD expansion baseline for
 [fes-system/fes#1289](https://github.com/fes-system/fes/issues/1289).
 The [experimental 32X adapter](tower/README.md) stays disabled unless the
-host supplies expansion firmware. A CD launch needs a host drive service, a user-supplied regional CD BIOS and matching disc media.
-No BIOS or disc is included.
+host supplies expansion firmware. A CD launch needs a host drive service,
+a user-supplied regional CD BIOS and matching disc media. An experimental
+cartridge launch takes a raw `.32x` image and the three 32X boot ROMs.
+No firmware or game is included.
 
 ## Port changes
 
