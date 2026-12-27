@@ -42,6 +42,8 @@ Set `WORK` to an owned scratch directory and `MISTEROSS` to
 `sources/misteross` in the FES checkout. Run from this fork.
 
 ```sh
+ghdl -a --std=93 --workdir="$WORK" rtl/MCD/CDC.vhd fes/cdc_tb.vhd
+ghdl -r --std=93 --workdir="$WORK" cdc_tb --assert-level=error --ieee-asserts=disable
 ghdl -a --std=93 --workdir="$WORK" rtl/bram.vhd fes/ram_tb.vhd
 ghdl -r --std=93 --workdir="$WORK" ram_tb --assert-level=error
 iverilog -g2012 -s cd_tb -o "$WORK/cd" rtl/hps_ext.v fes/cd_write.sv fes/cd_tb.sv
@@ -77,6 +79,12 @@ do
     "$WORK/Vsdram_tb"
 done
 ```
+
+The CD decoder bench checks every RAM pulse across three sectors. It
+expects 1,026 words per enabled sector, no writes with WRRQ clear and no
+repeated write while either the decoder or its clock enables stall. The
+decoder registers the current step alongside its payload so RAM sees a
+one-clock write even when the data registers hold.
 
 The video bench programs the VDP through its control port and checks
 every row and the complete frame period in both widths at 224 lines

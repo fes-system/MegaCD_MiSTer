@@ -14,17 +14,6 @@ updates. On the same clock the bus state machine clears its RAM selection \
 and gates updates to the bus address selector."""
 
 [[basis]]
-rule = "LNT-30010"
-name = "cd-controller-enable"
-count = 1
-match = { 0 = '<emu>MCD\|CDC\|EN', 1 = '--', 2 = '<emu>MCD\|CDC\|DEC_WR\|SCLR', 3 = '<emu>MCD\|CDC\|(?:DT_EN|DTEN_N)\|ENA', 4 = '0', 5 = '1', 6 = '1[1-4]' }
-qualifier = """In MCD/CDC.vhd, EN combines ENABLE with the two sub-CPU \
-clock enables. On CLK the decoder clears DEC_WR unless an enabled word \
-requires a write. The transfer logic uses EN to advance its state and \
-byte count and to update DT_EN and DTEN_N. The enable has one synchronous \
-clear and no asynchronous reset use."""
-
-[[basis]]
 rule = "FLP-40006"
 name = "fm-channel-storage"
 count = 1

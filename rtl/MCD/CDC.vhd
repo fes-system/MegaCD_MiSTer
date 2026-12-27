@@ -102,10 +102,6 @@ architecture rtl of CDC is
 	constant VALST : integer := 7;
 	
 	signal EN : std_logic;
-	-- Keep the decoder and host transfer enable identifiable in signoff.
-	-- Otherwise the fitter names this cone after different counter bits.
-	attribute keep : boolean;
-	attribute keep of EN : signal is true;
 	
 	signal AR : std_logic_vector(3 downto 0);
 	signal IFCTRL : std_logic_vector(7 downto 0);
@@ -157,6 +153,7 @@ architecture rtl of CDC is
 	signal DEC_POS : unsigned(11 downto 0);
 	signal DEC_ADDR : std_logic_vector(15 downto 0);
 	signal DEC_DAT : std_logic_vector(15 downto 0);
+	signal DEC_STEP : std_logic;
 	signal DEC_WR : std_logic;
 	signal DEC_WR_EN : std_logic;
 	signal DEC_HEAD01 : std_logic_vector(15 downto 0);
@@ -304,6 +301,7 @@ begin
 			RAM_POS <= (others => '0');
 			DEC_POS <= (others => '0');
 			DEC_DAT <= (others => '0');
+			DEC_STEP <= '0';
 			DEC_WR <= '0';
 			DEC_WR_EN <= '0';
 			DEC_HEAD01 <= (others => '0');
@@ -312,8 +310,11 @@ begin
 --			DECI_SET <= '0';
 --			DECI_WAIT_CNT <= (others => '0');
 		elsif rising_edge(CLK) then
-			DEC_WR <= '0';
+			-- Qualify the registered decoder outputs with the matching step.
+			-- A stalled decoder must never repeat the previous RAM write.
+			DEC_STEP <= EN;
 			if EN = '1' then
+				DEC_WR <= '0';
 				if REG_WR = '1' then
 					case AR is
 						when x"8" =>			--R8 WAL
@@ -406,7 +407,7 @@ begin
 	DEC_ADDR <= std_logic_vector( unsigned(PT) + 2352 + DEC_POS );
 	RAM_A_WR <= DEC_ADDR(15 downto 1);
 	RAM_DO <= DEC_DAT;
-	RAM_WE <= DEC_WR and DEC_WR_EN and CTRL0(DECEN);
+	RAM_WE <= DEC_STEP and DEC_WR and DEC_WR_EN and CTRL0(DECEN);
 
 	process( RESET_N, CLK )
 	begin
