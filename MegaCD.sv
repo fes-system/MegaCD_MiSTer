@@ -1038,7 +1038,7 @@ lightgun lightgun
 fes_region region_ctl (
     .clk_sys(clk_sys), .clk_ref(CLK_50M), .locked(locked),
     .header(rom_download && ioctl_wr && ioctl_addr == 25'h1F0),
-    .country(ioctl_data[7:0]), .mode(status[7:6]), .region(region),
+    .cartridge(ioctl_index[6]), .country(ioctl_data[7:0]), .mode(status[7:6]), .region(region),
     .rom_wait(rom_wait), .stalled(region_wait),
     .ram_ready(ram_ready), .ram_asleep(ram_asleep), .sleep_ram(sleep_ram),
     .cfg_waitrequest(cfg_waitrequest), .cfg_write(cfg_write),

@@ -3,7 +3,7 @@
 // also changes the memory clock, so no IO may proceed during a retune.
 module fes_region (
     input wire clk_sys, clk_ref, locked, ram_ready, ram_asleep, rom_wait,
-    input wire header,
+    input wire header, cartridge,
     input wire [7:0] country,
     input wire [1:0] mode,
     output reg [1:0] region = 0,
@@ -23,13 +23,26 @@ module fes_region (
     reg [2:0] load = IDLE;
     assign stalled = load != IDLE || !ram_ready;
     assign sleep_ram = load == SLEEP || load == RETUNE;
+
+    // Cartridge headers can encode regions as an ASCII hex mask. Prefer
+    // US NTSC (bit 2), then Japanese NTSC (bit 0). A literal E is Europe.
+    // The CD BIOS uses the existing single-letter interpretation.
+    reg [1:0] automatic_region;
+    always @* begin
+        case (country)
+            "J": automatic_region = 0;
+            "U": automatic_region = 1;
+            "1", "3", "9", "B": automatic_region = cartridge ? 0 : 2;
+            "4", "5", "6", "7", "C", "D", "F": automatic_region = cartridge ? 1 : 2;
+            default: automatic_region = 2;
+        endcase
+    end
     always @(posedge clk_sys) begin
         ack_meta <= ack_pal;
         ack_sync <= ack_meta;
         case (load)
             IDLE: if (header) begin
-                region <= mode != 0 ? mode - 2'd1 :
-                          country == "J" ? 2'd0 : country == "U" ? 2'd1 : 2'd2;
+                region <= mode != 0 ? mode - 2'd1 : automatic_region;
                 load <= DRAIN;
             end
             DRAIN: if (!rom_wait) begin

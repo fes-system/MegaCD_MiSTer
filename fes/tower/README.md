@@ -60,7 +60,10 @@ existing ROM transfer. Each write advances the byte offset by two.
 
 A complete CD upload takes 3072 bytes. A cartridge session uses the
 existing ROM download with index bit 6 set and takes 3328 bytes at file
-6. A running, short, oversized or nonsequential transfer leaves the
+6. In automatic region mode, numeric cartridge masks prefer US NTSC,
+then Japanese NTSC. The letters J, U and E keep their usual meaning.
+An explicit menu choice takes precedence. A running, short, oversized or
+nonsequential transfer leaves the
 adapter disabled and lights the user indicator. Beginning a new console
 ROM download clears the previous expansion. This check covers framing,
 not firmware identity. Use your own matching firmware.
