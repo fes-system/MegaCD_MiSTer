@@ -54,6 +54,14 @@ to a directory containing your own `32x_m_bios.bin` (2 KiB) and
 CHD disc launches. Omit that setting for ordinary Mega-CD operation.
 The CD BIOS and save binding stay the same. No firmware is included.
 
+For a cartridge, set `firmware.mister.sega32xcart` to a directory
+containing those two files and your own `32x_g_bios.bin` (256 bytes).
+This setting only applies to `.32x`. Both settings may name the same
+directory. A cartridge launch needs no disc, CD BIOS or drive service.
+Use a raw, big-endian image with a `SEGA 32X` header and an even size
+from 1 KiB to 4 MiB. The mapping is linear. This path has no cartridge
+save support. Stop the session before changing media.
+
 Load the CD BIOS or cartridge first. Keep RUN clear throughout the load.
 An optional file at FileIO index 6 then supplies the following bytes in
 ROM order. The first file word carries byte 0 in its low lane, as in the
@@ -118,8 +126,7 @@ This is a functional bus implementation. The execution engine does not
 reproduce the instruction timing of the SH-2 pipeline. The physical
 SH7604 bus pins are replaced by the FES memory clients. The tests cover
 the expansion's use of the peripherals and do not certify every bus
-mode, watchdog reset sequence or diagnostic feature. The CD boot path
-does not launch or save cartridges. Firmware startup and synthetic
+mode, watchdog reset sequence or diagnostic feature. Firmware startup and synthetic
 programs in simulation do not establish retail compatibility.
 Hardware acceptance requires the exact
 pinned package, real drive and input, direct video and audio checks, and

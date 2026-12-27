@@ -5,7 +5,7 @@ project = "MegaCD"
 system = "segacd"
 family_id = "segacd"
 label = "Mega-CD / Sega CD"
-description = "Mega Drive with the Sega CD expansion. Requires your own CD BIOS and a BIN/CUE or CHD disc."
+description = "Mega Drive with Sega CD and optional 32X. Use a BIN/CUE or CHD disc with your own CD BIOS, or a .32x cartridge with your own 32X firmware."
 core_class = "console"
 standing = "experimental"
 upstream_repo = "https://github.com/MiSTer-devel/MegaCD_MiSTer"
@@ -14,7 +14,7 @@ credits = ["srg320 (Mega-CD)", "Sorgelig and the MiSTer-devel contributors", "Gr
 interfaces = [{ id = "fes.mister-shell", major = 1, minor = 6 }]
 
 [media_profile]
-extensions = [".cue", ".chd"]
+extensions = [".cue", ".chd", ".32x"]
 requires_media = true
 supports_saves = true
 
@@ -28,6 +28,19 @@ when_extensions = [".cue", ".chd"]
 files = [
     { role = "master", target_index = 6, candidates = ["32x_m_bios.bin"], sizes = [2048] },
     { role = "slave", target_index = 6, candidates = ["32x_s_bios.bin"], sizes = [1024] },
+]
+
+# A raw 32X cartridge also needs the 68000 vector ROM. File 64 precedes
+# a single FileIO 6 transfer containing all three firmware files.
+[[firmware.slots]]
+id = "sega32xcart"
+required = true
+delivery = "mister-ioctl"
+when_extensions = [".32x"]
+files = [
+    { role = "master", target_index = 6, candidates = ["32x_m_bios.bin"], sizes = [2048] },
+    { role = "slave", target_index = 6, candidates = ["32x_s_bios.bin"], sizes = [1024] },
+    { role = "vector", target_index = 6, candidates = ["32x_g_bios.bin"], sizes = [256] },
 ]
 
 [presentation]
