@@ -49,6 +49,9 @@ vvp "$WORK/cd"
 iverilog -g2012 -s region_tb -o "$WORK/region" fes/region.sv fes/region_tb.sv
 vvp "$WORK/region"
 python3 fes/run_audio.py "$MISTEROSS" "$WORK"
+iverilog -g2012 -DSIMULATION -s fm_channels_tb -o "$WORK/fm" \
+  rtl/GEN/jt12/jt12_{reg,sh_rst,kon,mod,csr,sumch}.v fes/fm_channels_tb.sv
+vvp "$WORK/fm"
 (
     SRC=$PWD
     cd "$WORK" || exit 1
@@ -78,6 +81,11 @@ done
 The video bench programs the VDP through its control port and checks
 every row and the complete frame period in both widths at 224 lines
 (NTSC and PAL) and 240 lines (PAL).
+
+The FM bench compares all 25 bits of each JT12 channel with independent
+storage through register writes, stalls, idle rotations and reset. The
+six enabled shifts preserve the six voices. A control with only four
+stages returned channel 0 data in slot 5 at check 8.
 
 Other benches cover the RAM ports, wire protocol, audio outputs and
 SDRAM model. The mixer test drives samples from the Genesis, PCM and
