@@ -103,6 +103,12 @@ module fourway
    output reg       DTACK_N
 );
 
+// FES: these are buses, not implicit one-bit nets at the pad instances.
+wire PAD_SEL = SEL && (A==1);
+
+wire [7:0] PAD1_DO,PAD2_DO,PAD3_DO,PAD4_DO;
+reg  [2:0] NUM;
+
 pad_io pad1
 (
 	.RESET(RESET),
@@ -211,10 +217,7 @@ pad_io pad4
 	.DO(PAD4_DO)
 );
 
-wire PAD_SEL = SEL && (A==1); 
 
-wire [7:0] PAD1_DO,PAD2_DO,PAD3_DO,PAD4_DO;
-reg  [2:0] NUM;
 
 always @(*) begin
 	if(A==1) begin

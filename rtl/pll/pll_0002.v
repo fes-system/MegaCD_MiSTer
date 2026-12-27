@@ -13,6 +13,9 @@ module  pll_0002(
 	// interface 'outclk1'
 	output wire outclk_1,
 
+	// FES: one extra output of the board-referenced PLL for the SDRAM pins.
+	output wire outclk_2,
+
 	// interface 'locked'
 	output wire locked,
 
@@ -29,15 +32,15 @@ module  pll_0002(
 		.pll_fractional_cout(32),
 		.pll_dsm_out_sel("1st_order"),
 		.operation_mode("direct"),
-		.number_of_clocks(2),
+		.number_of_clocks(3),
 		.output_clock_frequency0("107.386350 MHz"),
 		.phase_shift0("0 ps"),
 		.duty_cycle0(50),
 		.output_clock_frequency1("53.693175 MHz"),
 		.phase_shift1("0 ps"),
 		.duty_cycle1(50),
-		.output_clock_frequency2("0 MHz"),
-		.phase_shift2("0 ps"),
+		.output_clock_frequency2("107.386350 MHz"),
+		.phase_shift2("7200 ps"),
 		.duty_cycle2(50),
 		.output_clock_frequency3("0 MHz"),
 		.phase_shift3("0 ps"),
@@ -232,7 +235,7 @@ module  pll_0002(
 		.pll_slf_rst("true")
 	) altera_pll_i (
 		.rst	(rst),
-		.outclk	({outclk_1, outclk_0}),
+		.outclk	({outclk_2, outclk_1, outclk_0}),
 		.locked	(locked),
 		.reconfig_to_pll	(reconfig_to_pll),
 		.fboutclk	( ),

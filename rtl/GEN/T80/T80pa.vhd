@@ -1,3 +1,4 @@
+-- FES: bind work entities directly. Quartus Pro otherwise expects components.
 --
 -- Z80 compatible microprocessor core, preudo-asynchronous top level (by Sorgelig)
 --
@@ -109,7 +110,7 @@ begin
 
 	BUSAK_n <= BUSAK;
 
-	u0 : work.T80
+	u0 : entity work.T80
 		generic map(
 			Mode    => Mode,
 			IOWait  => 1

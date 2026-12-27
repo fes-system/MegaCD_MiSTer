@@ -59,7 +59,7 @@ always @(posedge CLK or negedge nRESET) begin
 	end
 end
 
-reg [31:0] BUFFER[BUFFER_AMOUNT];
+reg [31:0] BUFFER[0:BUFFER_AMOUNT-1]; // FES: explicit Verilog array bounds
 reg [31:0] BUFFER_Q;
 always @(posedge CLK) begin
 	BUFFER_Q <= BUFFER[READ_ADDR];

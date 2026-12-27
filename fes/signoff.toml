@@ -1,0 +1,53 @@
+# FES DE25 Mega-CD. The shell checks every finding against a reviewed basis.
+version = 1
+
+# The reset and enable advisories describe control use in the same fabric
+# clock domain. The corresponding recovery, removal and data paths stay timed.
+[[basis]]
+rule = "LNT-30010"
+name = "genesis-load-reset"
+count = 1
+match = { 0 = '<emu>gen\|reset', 1 = '<emu>gen\|vdp\|FF_DTACK_N\|CLRN', 2 = '<emu>gen\|RAM_SEL\|SCLR', 3 = '<emu>gen\|(?:vdp\|BGB_MAPPING_EN|MBUS_ASEL_N)\|ENA' }
+qualifier = """GEN/gen.sv registers reset from external reset and LOADING on MCLK \
+with the 68K enable. The VDP clears its bus acknowledgement and gates map \
+updates. On the same clock the bus state machine clears its RAM selection \
+and gates updates to the bus address selector."""
+
+[[basis]]
+rule = "FLP-40006"
+name = "fm-channel-storage"
+count = 1
+match = { 0 = '<emu>gen\|fm\|u_jt12\|u_mmr\|u_reg\|u_regch\|bits', 1 = '-2', 2 = '[1-9][0-9]*(?:\.[0-9]{1,3})?', 3 = '25' }
+qualifier = """In GEN/jt12/jt12_reg.v the 25 bits of u_regch hold frequency, \
+block, feedback, algorithm and modulation for each of six FM channels. \
+jt12_sh_rst shifts one channel per enabled clock and feeds unchanged fields \
+back to the input. All six stages hold distinct state. Removing two stages \
+returns a different channel's data, as checked by fes/fm_channels_tb.sv. \
+This area suggestion does not change the timing requirements."""
+
+[[basis]]
+rule = "LNT-30010"
+name = "cd-expansion-reset"
+count = 1
+match = { 0 = '<emu>MCD\|ASIC\|ERES_N', 1 = '<emu>MCD\|CDC\|(?:DO|WORD_CNT)\[\d+\]\|CLRN', 2 = '--', 3 = '<emu>MCD\|PCM\|RAM_DI\[\d+\]\|ENA' }
+qualifier = """MCD/ASIC.vhd asserts ERES_N on reset and releases it on the \
+enabled CLK edge after the reset countdown. It clears the CD controller \
+and inhibits PCM state updates. MCD.vhd uses clk_sys for all three blocks."""
+
+[[basis]]
+rule = "LNT-30023"
+name = "fx68k-alu-row-decode"
+count = 2
+match = { 0 = '<emu>(?:gen\|M68K|MCD\|S68K\|P68K)\|Ird\[14\]', 1 = '<emu>(?:gen\|M68K|MCD\|S68K\|P68K)\|excUnit\|alu\|row\[\d+\]\|SCLR', 3 = '<emu>(?:gen\|M68K|MCD\|S68K\|P68K)\|excUnit\|alu\|row\[\d+\]\|SCLR' }
+qualifier = """Each FX68K/fx68kAlu.sv decodes the top four instruction bits \
+to a one-hot ALU row and registers that row on enT3. Opposite senses of \
+bit 14 deselect different operations on synchronous clear inputs. Both \
+CPUs use the system clock and neither uses the opcode as a reset."""
+
+[[basis]]
+rule = "TMC-20602"
+name = "fileio-launch-fanout"
+match = { 0 = '<emu>hps_io\|ioctl_(?:download|index\[[1-5]\])(?:~\d*DUPLICATE)?' }
+qualifier = """Placement advisory for FileIO selection. The registered download \
+and index fields select BIOS, sector, audio and backup transfers across the \
+machine in clk_sys. The build still checks setup and hold for every use."""

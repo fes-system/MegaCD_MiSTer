@@ -25,9 +25,81 @@ module emu
 	`include "sys/emu_ports.vh"
 );
 
+// FES: Quartus Pro otherwise creates one-bit implicit nets at earlier uses.
+wire [63:0] reconfig_to_pll;
+wire [63:0] reconfig_from_pll;
+wire [63:0] status;
+wire [1:0] gun_mode;
+wire [35:0] EXT_BUS;
+reg dbg_menu = 0;
+wire rom_download;
+wire        gg_available;
+wire [3:0] r, g, b;
+wire gg_available1;
+wire TRANSP_DETECT;
+reg [15:0] GEN_MEM_DO_R;
+wire [15:0] MCD_DO;
+wire        MCD_DTACK_N;
+wire        MCD_CDDA_WR_READY;
+wire        MCD_LED_RED;
+wire        MCD_LED_GREEN;
+wire        gg_available2;
+reg [15:0] mcd_l, mcd_r;
+wire [15:0] CART_DO;
+wire        CART_DTACK_N;
+wire        CART_CART_N;
+wire [15:0] bram_sd_buff_data;
+wire [7:0] tmpram_dout;
+wire [7:0] tmpram_din;
+wire       tmpram_busy;
+wire [15:0] tmpram_sd_buff_data;
+reg [10:0] tmpram_lba;
+reg  [8:0] tmpram_addr;
+reg tmpram_req;
+reg tmpram_busy_d;
+reg [48:0] cd_in = 0;
+wire [48:0] cd_out;
+reg [39:0] scd_cdd_stat;
+reg scd_cdd_dm;
+wire [39:0] scd_cdd_comm;
+wire scd_cdd_send;
+reg scd_cdd_rec;
+wire cdc_wait, cdc_wr;
+wire [15:0] cdc_d;
+wire ioctl_wait;
+wire PAL;
+reg new_vmode;
+reg [1:0] res;
+wire hs_c,vs_c,hblank_c,vblank_c;
+wire [2:0] lg_target;
+wire       lg_sensor;
+wire       lg_a;
+wire       lg_b;
+wire       lg_c;
+wire       lg_start;
+wire [1:0] region;
+wire region_wait, sleep_ram, ram_ready, ram_asleep;
+reg bk_ena = 0;
+reg sav_pending = 0;
+reg  bk_loading = 0;
+reg  bk_state   = 0;
+reg [7:0] SERJOYSTICK_IN;
+wire [7:0] SERJOYSTICK_OUT;
+reg [1:0] SER_OPT;
+wire  [7:0] m95_di, m95_q;
+wire [11:0] m95_addr;
+wire        m95_we;
+reg  [15:0] GEN_PAGE_DI;
+wire [23:1] ROM_VA;
+reg [15:0] PIER_DATA;
+reg        PIER_HOOK;
+reg PIER_QUIRK = 0;
+reg [23:13] rom_mask;
+reg         rom_cart_mode;
+
 assign ADC_BUS  = 'Z;
 assign {UART_RTS, UART_TXD, UART_DTR} = 0;
-assign BUTTONS   = {bk_reload, 1'b0};
+assign BUTTONS   = 2'b0; // FES: the runtime controls mount and reset.
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 
 assign LED_DISK  = {1'b1,MCD_LED_RED};
@@ -43,7 +115,7 @@ assign HDMI_BOB_DEINT = 0;
 assign AUDIO_S   = 1;
 assign AUDIO_MIX = 0;
 wire [1:0] ar = status[50:49];
-wire [7:0] arx,ary;
+logic [7:0] arx,ary; // FES: assigned by always_comb
 
 always_comb begin
 	case(res) // {V30, H40}
@@ -69,29 +141,12 @@ always_comb begin
 	endcase
 end
 
-wire       vcrop_en = status[32];
-wire [3:0] vcopt    = status[54:51];
-reg        en216p;
-reg  [4:0] voff;
-always @(posedge CLK_VIDEO) begin
-	en216p <= ((HDMI_WIDTH == 1920) && (HDMI_HEIGHT == 1080) && !forced_scandoubler && !scale);
-	voff <= (vcopt < 6) ? {vcopt,1'b0} : ({vcopt,1'b0} - 5'd24);
-end
-
-wire vga_de;
-video_freak video_freak
-(
-	.*,
-	.VGA_DE_IN(vga_de),
-	.ARX((!ar) ? arx : (ar - 1'd1)),
-	.ARY((!ar) ? ary : 12'd0),
-	.CROP_SIZE((en216p & vcrop_en) ? 10'd216 : 10'd0),
-	.CROP_OFF(voff),
-	.SCALE(status[56:55])
-);
+// FES: give the shell the native pixels and aspect. CPU HDMI scales them.
+assign VIDEO_ARX = ar ? 13'd0 : {5'd0, arx};
+assign VIDEO_ARY = ar ? 13'd0 : {5'd0, ary};
 
 ///////////////////////////////////////////////////
-wire clk_sys, clk_ram, locked;
+wire clk_sys, clk_ram, clk_capture, locked;
 
 pll pll
 (
@@ -99,17 +154,16 @@ pll pll
 	.rst(0),
 	.outclk_0(clk_ram),
 	.outclk_1(clk_sys),
+	.outclk_2(clk_capture), // FES: SDRAM pin capture on the same board PLL
 	.reconfig_to_pll(reconfig_to_pll),
 	.reconfig_from_pll(reconfig_from_pll),
 	.locked(locked)
 );
 
-wire [63:0] reconfig_to_pll;
-wire [63:0] reconfig_from_pll;
 wire        cfg_waitrequest;
-reg         cfg_write;
-reg   [5:0] cfg_address;
-reg  [31:0] cfg_data;
+wire        cfg_write;
+wire  [5:0] cfg_address;
+wire [31:0] cfg_data;
 
 pll_cfg pll_cfg
 (
@@ -124,42 +178,6 @@ pll_cfg pll_cfg
 	.reconfig_to_pll(reconfig_to_pll),
 	.reconfig_from_pll(reconfig_from_pll)
 );
-
-always @(posedge CLK_50M) begin
-	reg pald = 0, pald2 = 0;
-	reg [2:0] state = 0;
-	reg pal_r;
-
-	pald <= PAL;
-	pald2 <= pald;
-
-	cfg_write <= 0;
-	if(pald2 == pald && pald2 != pal_r) begin
-		state <= 1;
-		pal_r <= pald2;
-	end
-
-	if(!cfg_waitrequest) begin
-		if(state) state<=state+1'd1;
-		case(state)
-			1: begin
-					cfg_address <= 0;
-					cfg_data <= 0;
-					cfg_write <= 1;
-				end
-			5: begin
-					cfg_address <= 7;
-					cfg_data <= pal_r ? 2201376125 : 2537930535;
-					cfg_write <= 1;
-				end
-			7: begin
-					cfg_address <= 2;
-					cfg_data <= 0;
-					cfg_write <= 1;
-				end
-		endcase
-	end
-end
 
 // Status Bit Map:
 //             Upper                             Lower              
@@ -180,22 +198,12 @@ localparam CONF_STR = {
 	"C,Cheats;",
 	"H5OO,Cheats Enabled,Yes,No;",
 	"-;",
-	"O3,Backup RAM,Internal,Internal+Cart;",
-	"D0RG,Reload Backup RAM;",
-	"D0RH,Save Backup RAM;",
-	"D0OD,Autosave,No,Yes;",
-	"-;",
-
+	// FES: the runtime mounts internal backup RAM and reads it on Stop.
 	"P1,Audio & Video;",
 	"P1-;",
-	"P1oHI,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"P1oHI,Aspect ratio,Original,Full Screen;",
 	"P1OU,320x224 Aspect,Original,Corrected;",
-	"P1o13,Scandoubler Fx,None,HQ2x,CRT 25%,CRT 50%,CRT 75%;",
-	"P1-;",
-	"d9P1o0,Vertical Crop,Disabled,216p(5x);",
-	"d9P1oJM,Crop Offset,0,2,4,8,10,12,-12,-10,-8,-6,-4,-2;",
-	"P1oNO,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
-	"P1- ;",
+	// FES: the shell owns scale, scan conversion and crop.
 	"P1OT,Border,No,Yes;",
 	"P1oFG,Composite Blend,Off,On,Adaptive;",
 	"P1OA,CRAM Dots,Off,On;",
@@ -241,8 +249,7 @@ localparam CONF_STR = {
 	"V,v",`BUILD_DATE
 };
 
-wire [15:0] status_menumask = {en216p,region,!region,~gg_available,!gun_mode,1'b1,~dbg_menu,1'b0,~bk_ena};
-wire [63:0] status;
+wire [15:0] status_menumask = {1'b0,region,!region,~gg_available,!gun_mode,1'b1,~dbg_menu,1'b0,~bk_ena};
 wire  [1:0] buttons;
 wire [11:0] joystick_0,joystick_1,joystick_2,joystick_3,joystick_4;
 wire  [7:0] joy0_x,joy0_y,joy1_x,joy1_y;
@@ -251,7 +258,7 @@ wire        ioctl_wr;
 wire [24:0] ioctl_addr;
 wire [15:0] ioctl_data;
 wire  [7:0] ioctl_index;
-reg         ioctl_wait;
+reg         rom_wait = 0;
 
 reg  [31:0] sd_lba[1];
 reg         sd_rd = 0;
@@ -271,7 +278,7 @@ wire [24:0] ps2_mouse;
 
 wire [21:0] gamma_bus;
 
-wire [1:0] gun_mode = status[41:40];
+assign gun_mode = status[41:40];
 wire       gun_btn_mode = status[42];
 wire       gun_type = ~status[45];
 
@@ -295,7 +302,7 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1)) hps_io
 
 	.status(status),
 	.status_in({status[63:8],2'b00,status[5:0]}),
-	.status_set(region_reset),
+	.status_set(1'b0),
 	.status_menumask(status_menumask),
 
 	.ioctl_download(ioctl_download),
@@ -325,7 +332,6 @@ hps_io #(.CONF_STR(CONF_STR), .WIDE(1)) hps_io
 	.EXT_BUS(EXT_BUS)
 );
 
-wire [35:0] EXT_BUS;
 hps_ext hps_ext
 (
 	.clk_sys(clk_sys),
@@ -338,11 +344,11 @@ hps_ext hps_ext
 	.cd_out(cd_out)
 );
 
-reg dbg_menu = 0;
+// FES: keep power-up values at module scope for Quartus Pro.
+reg enter = 0;
+reg esc = 0;
 always @(posedge clk_sys) begin
 	reg old_stb;
-	reg enter = 0;
-	reg esc = 0;
 	
 	old_stb <= ps2_key[10];
 	if(old_stb ^ ps2_key[10]) begin
@@ -357,19 +363,19 @@ always @(posedge clk_sys) begin
 	end
 end
 
-wire rom_download = ioctl_download & (ioctl_index[5:0] <= 6'h01);
+assign rom_download = ioctl_download & (ioctl_index[5:0] <= 6'h01);
 wire cdc_dat_download = ioctl_download & (ioctl_index[5:0] == 6'h02);
 wire cdc_sub_download = ioctl_download & (ioctl_index[5:0] == 6'h03);
 wire cdc_cdda_download = ioctl_download & (ioctl_index[5:0] == 6'h04);
 wire save_download = ioctl_download & (ioctl_index[5:0] == 6'h05);
 wire code_download = ioctl_download & &ioctl_index;
 
-wire reset = RESET | status[0] | buttons[1] | region_set;
+wire reset = RESET | status[0] | buttons[1] | region_wait;
 
 ///////////////////////////////////////////////////
 // Code loading for WIDE IO (16 bit)
 reg [128:0] gg_code;
-wire        gg_available = gg_available1 | gg_available2;
+assign gg_available = gg_available1 | gg_available2;
 
 // Code layout:
 // {clock bit, code flags,     32'b address, 32'b compare, 32'b replace}
@@ -418,7 +424,6 @@ wire        GEN_MEM_BUSY;
 
 wire [15:0] GEN_AUDL;
 wire [15:0] GEN_AUDR;
-wire        GEN_CE;
 
 wire [7:0] color_lut[16] = '{
 	8'd0,   8'd27,  8'd49,  8'd71,
@@ -427,7 +432,6 @@ wire [7:0] color_lut[16] = '{
 	8'd206, 8'd228, 8'd255, 8'd255
 };
 
-wire [3:0] r, g, b;
 wire vs,hs;
 wire ce_pix;
 wire hblank, vblank;
@@ -443,7 +447,6 @@ wire EN_VDP_BGB  = ~status[37] | ~dbg_menu;
 wire EN_VDP_SPR  = ~status[38] | ~dbg_menu;
 wire MCD_BANK23  = ~status[39] | ~dbg_menu;
 
-wire gg_available1;
 
 gen gen
 (
@@ -483,7 +486,7 @@ gen gen
 
 	.DAC_LDATA(GEN_AUDL),
 	.DAC_RDATA(GEN_AUDR),
-	.DAC_CE(GEN_CE),
+	.DAC_CE(),
 
 	.RED(r),
 	.GREEN(g),
@@ -544,7 +547,6 @@ gen gen
 	.GG_AVAILABLE(gg_available1)
 );
 
-wire TRANSP_DETECT;
 wire cofi_enable = status[47] || (status[48] && TRANSP_DETECT);
 
 assign GEN_VDI = !GEN_RAM_CE_N ? GEN_MEM_DO_R :
@@ -552,7 +554,6 @@ assign GEN_VDI = !GEN_RAM_CE_N ? GEN_MEM_DO_R :
 					  MCD_DO;
 assign GEN_DTACK_N = MCD_DTACK_N & CART_DTACK_N;
 
-reg [15:0] GEN_MEM_DO_R;
 always @(posedge clk_sys) begin
 	reg old_bsy;
 	
@@ -561,14 +562,11 @@ always @(posedge clk_sys) begin
 end
 
 // MCD
-wire [15:0] MCD_DO;
-wire        MCD_DTACK_N;
 
 wire [15:0] MCD_PCM_SL;
 wire [15:0] MCD_PCM_SR;
 wire [15:0] MCD_CDDA_SL;
 wire [15:0] MCD_CDDA_SR;
-wire        MCD_CDDA_WR_READY;
 
 wire [17:0] MCD_PRG_ADDR;
 wire [15:0] MCD_PRG_DO;
@@ -583,12 +581,9 @@ wire  [7:0] MCD_BRAM_DO;
 wire  [7:0] MCD_BRAM_DI;
 wire        MCD_BRAM_WE;
 
-wire        MCD_LED_RED;
-wire        MCD_LED_GREEN;
 
 wire        MCD_RST_N;
 
-wire        gg_available2;
 
 MCD MCD
 (
@@ -672,13 +667,15 @@ function [15:0] compr; input [15:0] inp;
 		v1 = (v < comp_x1[15:0]) ? (v * comp_a1) : (((v - comp_x1[15:0])/comp_f1) + comp_b1[15:0]);
 		v2 = (v < comp_x2[15:0]) ? (v * comp_a2) : (((v - comp_x2[15:0])/comp_f2) + comp_b2[15:0]);
 		v  = status[58] ? v2 : v1;
-		compr = inp[15] ? ~(v-1'd1) : v;
+		// FES: rounding at the knee can put full-scale magnitudes a few
+		// counts over the signed limit. Saturate before restoring the sign.
+		if (v[15]) compr = inp[15] ? 16'h8000 : 16'h7fff;
+		else       compr = inp[15] ? ~(v-1'd1) : v;
 	end
 endfunction
 
 reg [15:0] aud_l, aud_r;
 reg [15:0] cmp_l, cmp_r;
-reg [15:0] mcd_l, mcd_r;
 always @(posedge clk_sys) begin
 	mcd_l <= ({16{EN_MCD_PCM}} & {MCD_PCM_SL[15],MCD_PCM_SL[15:1]}) + ({16{EN_MCD_CDDA}} & {MCD_CDDA_SL[15],MCD_CDDA_SL[15:1]});
 	mcd_r <= ({16{EN_MCD_PCM}} & {MCD_PCM_SR[15],MCD_PCM_SR[15:1]}) + ({16{EN_MCD_CDDA}} & {MCD_CDDA_SR[15],MCD_CDDA_SR[15:1]});
@@ -696,19 +693,12 @@ always @(posedge clk_sys) begin
 	cmp_r <= compr(aud_r);
 end
 
-audio_fix #(250) audio_fix // MCLK/504 in lpf, so choose half to get in the middle of sample period
-(
-	.*,
-	.clk(clk_sys),
-	.ce(GEN_CE),
-	.l(status[58:57] ? cmp_l : aud_l),
-	.r(status[58:57] ? cmp_r : aud_r)
-);
+// FES: the DE25 shell captures samples in clk_sys and handles the clock
+// crossing. Its emu CLK_AUDIO input is tied low.
+assign AUDIO_L = (status[58:57] != 0) ? cmp_l : aud_l;
+assign AUDIO_R = (status[58:57] != 0) ? cmp_r : aud_r;
 
 //ROM/RAM Cart
-wire [15:0] CART_DO;
-wire        CART_DTACK_N;
-wire        CART_CART_N;
 
 wire        CART_ROM_CE_N;
 wire        CART_RAM_CE_N;
@@ -716,7 +706,7 @@ wire        CART_RAM_CE_N;
 wire [15:0] CART_ROM_DO;
 wire        CART_ROM_BUSY;
 
-wire        CART_EN = status[3];
+wire        CART_EN = 1'b0; // FES: only the internal 8 KiB are mounted.
 
 CART CART
 (
@@ -753,37 +743,20 @@ always @(posedge clk_sys) begin
 	reg old_busy;
 	
 	old_busy <= tmpram_busy;
-	if(rom_download & ioctl_wr) ioctl_wait <= 1;
-	if(old_busy & ~tmpram_busy) ioctl_wait <= 0;
+	if(rom_download & ioctl_wr) rom_wait <= 1;
+	if(old_busy & ~tmpram_busy) rom_wait <= 0;
 end
 
-wire use_sdr = 1;
-
-assign MCD_PRG_BUSY = use_sdr ? sdr_busy : ddr_busy;
-assign MCD_PRG_DI   = use_sdr ? sdr_do   : ddr_do;
-
-wire ddr_busy;
-wire [15:0] ddr_do;
-assign DDRAM_CLK = clk_ram & ~use_sdr;
-ddram ddram
-(
-	.*,
-
-	.cache_rst(reset),
-
-	.mem_addr(MCD_PRG_ADDR),
-	.mem_dout(ddr_do),
-	.mem_din(MCD_PRG_DO),
-	.mem_rd(~use_sdr & ~MCD_PRG_OE_N),
-	.mem_wrl(~use_sdr & ~MCD_PRG_WRL_N),
-	.mem_wrh(~use_sdr & ~MCD_PRG_WRH_N),
-	.mem_busy(ddr_busy)
-);
-
+// FES: use_sdr was hard-wired high. No DDR controller is needed.
+assign DDRAM_CLK = 0;
+assign DDRAM_BURSTCNT = 0;
+assign DDRAM_ADDR = 0;
+assign DDRAM_RD = 0;
+assign DDRAM_DIN = 0;
+assign DDRAM_BE = 0;
+assign DDRAM_WE = 0;
 
 //MCD PRGRAM, GEN ROM/RAM/CART RAM
-wire sdr_busy;
-wire [15:0] sdr_do;
 sdram sdram
 (
 	.*,
@@ -793,11 +766,11 @@ sdram sdram
 	//MCD: banks 2,3
 	.addr0({(MCD_BANK23 ? 6'b100000 : 6'b011111),MCD_PRG_ADDR}), // 1000000-107FFFF / 0F80000-0FFFFFF
 	.din0(MCD_PRG_DO),
-	.dout0(sdr_do),
-	.rd0(use_sdr & ~MCD_PRG_OE_N),
-	.wrl0(use_sdr & ~MCD_PRG_WRL_N),
-	.wrh0(use_sdr & ~MCD_PRG_WRH_N),
-	.busy0(sdr_busy),
+	.dout0(MCD_PRG_DI),
+	.rd0(~MCD_PRG_OE_N),
+	.wrl0(~MCD_PRG_WRL_N),
+	.wrh0(~MCD_PRG_WRH_N),
+	.busy0(MCD_PRG_BUSY),
 
 	//Genesis: banks 0,1
 	.addr1(!GEN_RAM_CE_N  ? {9'b010000000,GEN_VA[15:1]} : //WORK RAM 800000-80FFFF
@@ -817,13 +790,12 @@ sdram sdram
 	.din2(rom_download ? {ioctl_data[7:0],ioctl_data[15:8]} : {tmpram_dout,tmpram_dout}),
 	.dout2(tmpram_din),
 	.rd2(~rom_download & tmpram_req & ~bk_loading),
-	.wrl2(rom_download ? ioctl_wait : (tmpram_req & bk_loading)),
-	.wrh2(rom_download ? ioctl_wait : (tmpram_req & bk_loading)),
+	.wrl2(rom_download ? rom_wait : (tmpram_req & bk_loading)),
+	.wrh2(rom_download ? rom_wait : (tmpram_req & bk_loading)),
 	.busy2(tmpram_busy)
 );
 
 
-wire [15:0] bram_sd_buff_data;
 dpram_dif #(13,8,12,16) bram
 (
 	.clock(clk_sys),
@@ -838,11 +810,7 @@ dpram_dif #(13,8,12,16) bram
 	.q_b(bram_sd_buff_data)
 );
 
-wire [7:0] tmpram_dout;
-wire [7:0] tmpram_din;
-wire       tmpram_busy;
 
-wire [15:0] tmpram_sd_buff_data;
 dpram_dif #(9,8,8,16) tmpram
 (
 	.clock(clk_sys),
@@ -858,12 +826,8 @@ dpram_dif #(9,8,8,16) tmpram
 	.q_b(tmpram_sd_buff_data)
 );
 
-reg [10:0] tmpram_lba;
-reg  [8:0] tmpram_addr;
 reg tmpram_tx_start;
 reg tmpram_tx_finish;
-reg tmpram_req;
-reg tmpram_busy_d;
 always @(posedge clk_sys) begin
 	reg state;
 
@@ -888,20 +852,14 @@ end
 
 
 //CD communication
-reg [48:0] cd_in;
-wire [48:0] cd_out;
 
-reg [39:0] scd_cdd_stat;
-reg scd_cdd_dm;
-wire [39:0] scd_cdd_comm;
-wire scd_cdd_send;
-reg scd_cdd_rec;
 
+// FES: keep power-up values at module scope for Quartus Pro.
+reg cd_out48_last = 0;
+reg scd_cdd_send_old = 0;
+reg [2:0] cnt = 0;
+reg rst_old = 0;
 always @(posedge clk_sys) begin
-	reg cd_out48_last = 1;
-	reg scd_cdd_send_old = 0;
-	reg [2:0] cnt = 0;
-	reg rst_old = 0;
 	
 	if (cd_out[48] != cd_out48_last)  begin
 		cd_out48_last <= cd_out[48];
@@ -932,30 +890,19 @@ always @(posedge clk_sys) begin
 end
 
 
-//extend cdc_wr for 8 cycles
-reg  cdc_wr;
-reg [15:0] cdc_d;
-always @(posedge clk_sys) begin
-	reg [2:0] cnt = 0;
-
-	if (ioctl_wr) begin
-		cnt <= 7;
-		cdc_wr <= 1;
-		cdc_d <= ioctl_data;
-	end
-	else if (cnt) begin
-		cnt <= cnt - 1'd1;
-	end
-	else begin
-		cdc_wr <= 0;
-	end
-end
-
+// FES: the file burst can deliver a new word in seven clocks. Both CDC
+// and CDDA edge-detect the strobe on a clock enable. Leave them eight
+// clocks high and eight low, including at the end of a sector.
+assign ioctl_wait = rom_wait | cdc_wait | region_wait;
+fes_cd_write cd_write (
+    .clk(clk_sys),
+    .wr(ioctl_wr && (cdc_dat_download || cdc_sub_download || cdc_cdda_download)),
+    .data(ioctl_data), .busy(cdc_wait), .strobe(cdc_wr), .word_out(cdc_d)
+);
 
 /////////////////////////////////////////////////////////////
-wire PAL = region[1];
+assign PAL = region[1];
 
-reg new_vmode;
 always @(posedge clk_sys) begin
 	reg old_pal;
 	int to;
@@ -973,7 +920,6 @@ always @(posedge clk_sys) begin
 end
 
 //lock resolution for the whole frame.
-reg [1:0] res;
 always @(posedge clk_sys) begin
 	reg old_vbl;
 	
@@ -981,14 +927,11 @@ always @(posedge clk_sys) begin
 	if(old_vbl & ~vblank) res <= resolution;
 end
 
-wire [2:0] scale = status[35:33];
-wire [2:0] sl = scale ? scale - 1'd1 : 3'd0;
-
-assign CLK_VIDEO = clk_ram;
-assign VGA_SL = {~interlace,~interlace}&sl[1:0];
-
-reg old_ce_pix;
-always @(posedge CLK_VIDEO) old_ce_pix <= ce_pix;
+// FES: the VDP and cofi both run from clk_sys. The shell samples
+// one native pixel for each VDP enable, including in interlace mode.
+assign CLK_VIDEO = clk_sys;
+assign VGA_SL = 0;
+assign CE_PIXEL = ce_pix;
 
 wire [7:0] red, green, blue;
 
@@ -1014,36 +957,16 @@ cofi coffee (
 	.blue_out(blue)
 );
 
-wire hs_c,vs_c,hblank_c,vblank_c;
 
-video_mixer #(.LINE_LENGTH(320), .HALF_DEPTH(0), .GAMMA(1)) video_mixer
-(
-	.*,
+// FES: cofi already registers RGB, blanking and the positive sync pulses.
+wire show_target = |lg_target && |gun_mode && !(&status[44:43]);
+assign VGA_DE = !(hblank_c || vblank_c);
+assign VGA_HS = hs_c;
+assign VGA_VS = vs_c;
+assign VGA_R = show_target ? {8{lg_target[0]}} : red;
+assign VGA_G = show_target ? {8{lg_target[1]}} : green;
+assign VGA_B = show_target ? {8{lg_target[2]}} : blue;
 
-	.ce_pix(~old_ce_pix & ce_pix),
-
-	.scandoubler(~interlace && (scale || forced_scandoubler)),
-	.hq2x(scale==1),
-	.freeze_sync(),
-
-	.VGA_DE(vga_de),
-	.R((lg_target && gun_mode && (~&status[44:43])) ? {8{lg_target[0]}} : red),
-	.G((lg_target && gun_mode && (~&status[44:43])) ? {8{lg_target[1]}} : green),
-	.B((lg_target && gun_mode && (~&status[44:43])) ? {8{lg_target[2]}} : blue),
-
-	// Positive pulses.
-	.HSync(hs_c),
-	.VSync(vs_c),
-	.HBlank(hblank_c),
-	.VBlank(vblank_c)
-);
-
-wire [2:0] lg_target;
-wire       lg_sensor;
-wire       lg_a;
-wire       lg_b;
-wire       lg_c;
-wire       lg_start;
 
 lightgun lightgun
 (
@@ -1076,64 +999,28 @@ lightgun lightgun
 	.BTN_START(lg_start)
 );
 
-reg  [1:0] region_req;
-reg        region_reset;
-wire       pressed = ps2_key[9];
-wire [8:0] code    = ps2_key[8:0];
-always @(posedge clk_sys) begin
-	reg old_state = 0;
-
-	if(reset) region_reset <= 0;
-
-	old_state <= ps2_key[10];
-	if(old_state != ps2_key[10]) begin
-		casex(code)
-			'h005: begin region_req <= 0; region_reset <= pressed; end // F1
-			'h006: begin region_req <= 1; region_reset <= pressed; end // F2
-			'h004: begin region_req <= 2; region_reset <= pressed; end // F3
-		endcase
-	end
-
-	if(ioctl_wr & rom_download) begin
-		if(ioctl_addr == 'h1F0) begin
-			if(ioctl_data[7:0] == "J") region_req <= 0;
-			else if(ioctl_data[7:0] == "U") region_req <= 1;
-			else region_req <= 2;
-		end
-	end
-end
-
-wire [1:0] region_new = status[7:6] ? (status[7:6] - 1'd1) : region_req;
-
-reg  [1:0] region;
-reg        region_set = 0;
-always @(posedge clk_sys) begin
-	reg [15:0] to = 0;
-	
-	region <= region_new;
-	if(region != region_new) to <= 0;
-	
-	region_set <= 0;
-	if(~&to) begin
-		to <= to + 1'd1;
-		region_set <= 1;
-	end
-end
-
+// FES: region is a launch option. Drain the BIOS write before a retune.
+fes_region region_ctl (
+    .clk_sys(clk_sys), .clk_ref(CLK_50M), .locked(locked),
+    .header(rom_download && ioctl_wr && ioctl_addr == 25'h1F0),
+    .country(ioctl_data[7:0]), .mode(status[7:6]), .region(region),
+    .rom_wait(rom_wait), .stalled(region_wait),
+    .ram_ready(ram_ready), .ram_asleep(ram_asleep), .sleep_ram(sleep_ram),
+    .cfg_waitrequest(cfg_waitrequest), .cfg_write(cfg_write),
+    .cfg_address(cfg_address), .cfg_data(cfg_data)
+);
 
 /////////////////////////  BRAM SAVE/LOAD  /////////////////////////////
 
 wire downloading = save_download;
 wire bk_change  = MCD_BRAM_WE | m95_we | (CART_EN & ~CART_RAM_CE_N & (~GEN_WRL_N | ~GEN_WRH_N));
-wire autosave   = status[13];
-wire bk_load    = status[16];
+// FES: no menu-triggered sector requests while the disc worker is running.
 wire bk_save    = status[17];
 
-reg bk_ena = 0;
-reg sav_pending = 0;
+// FES: keep power-up values at module scope for Quartus Pro.
+reg old_downloading = 0;
+reg old_change = 0;
 always @(posedge clk_sys) begin
-	reg old_downloading = 0;
-	reg old_change = 0;
 
 	old_downloading <= downloading;
 	if(~old_downloading & downloading) bk_ena <= 0;
@@ -1146,21 +1033,12 @@ always @(posedge clk_sys) begin
 	else if (bk_state) sav_pending <= 0;
 end
 
-wire bk_save_a  = autosave & OSD_STATUS;
-reg  bk_loading = 0;
-reg  bk_state   = 0;
-reg  bk_reload  = 0;
+reg old_save = 0, old_ack = 0;
 
 always @(posedge clk_sys) begin
-	reg old_downloading = 0;
-	reg old_load = 0, old_save = 0, old_save_a = 0, old_ack;
 	reg [1:0] state;
 
-	old_downloading <= downloading;
-
-	old_load   <= bk_load;
 	old_save   <= bk_save;
-	old_save_a <= bk_save_a;
 	old_ack    <= sd_ack;
 
 	if(~old_ack & sd_ack) {sd_rd, sd_wr} <= 0;
@@ -1169,16 +1047,13 @@ always @(posedge clk_sys) begin
 		tmpram_tx_start <= 0;
 		state <= 0;
 		sd_lba[0] <= 0;
-		bk_reload <= 0;
 		bk_loading <= 0;
-		if(bk_ena & ((~old_load & bk_load) | (~old_save & bk_save) | (~old_save_a & bk_save_a & sav_pending))) begin
+		if(bk_ena & ~old_save & bk_save) begin // FES: Stop requests all 16 sectors
 			bk_state <= 1;
-			bk_loading <= bk_load;
-			bk_reload <= bk_load;
-			sd_rd <=  bk_load;
-			sd_wr <= ~bk_load;
+			sd_rd <= 0;
+			sd_wr <= 1;
 		end
-		if(old_downloading & ~rom_download & bk_ena) begin
+		if(old_downloading & ~downloading & bk_ena) begin // FES: complete mount after file index 5
 			bk_state <= 1;
 			bk_loading <= 1;
 			sd_rd <= 1;
@@ -1234,9 +1109,8 @@ always @(posedge clk_sys) begin
 	end
 end
 
-wire [7:0] SERJOYSTICK_IN;
-wire [7:0] SERJOYSTICK_OUT;
-wire [1:0] SER_OPT;
+reg [6:0] user_pins; // FES: the shell output itself is a net.
+assign USER_OUT = user_pins;
 
 always @(posedge clk_sys) begin
 	if (status[46]) begin
@@ -1250,16 +1124,16 @@ always @(posedge clk_sys) begin
 		SERJOYSTICK_IN[7] <= 0;
 		SER_OPT[0] <= ~status[4];
 		SER_OPT[1] <= status[4];
-		USER_OUT[1] <= SERJOYSTICK_OUT[0];
-		USER_OUT[0] <= SERJOYSTICK_OUT[1];
-		USER_OUT[5] <= SERJOYSTICK_OUT[2];
-		USER_OUT[3] <= SERJOYSTICK_OUT[3];
-		USER_OUT[2] <= SERJOYSTICK_OUT[4];
-		USER_OUT[6] <= SERJOYSTICK_OUT[5];
-		USER_OUT[4] <= SERJOYSTICK_OUT[6];
+		user_pins[1] <= SERJOYSTICK_OUT[0];
+		user_pins[0] <= SERJOYSTICK_OUT[1];
+		user_pins[5] <= SERJOYSTICK_OUT[2];
+		user_pins[3] <= SERJOYSTICK_OUT[3];
+		user_pins[2] <= SERJOYSTICK_OUT[4];
+		user_pins[6] <= SERJOYSTICK_OUT[5];
+		user_pins[4] <= SERJOYSTICK_OUT[6];
 	end else begin
 		SER_OPT  <= 0;
-		USER_OUT <= '1;
+		user_pins <= '1;
 	end
 end
 
@@ -1267,9 +1141,6 @@ end
 ///////////////////////////////////////////////
 
 reg         ep_si, m95_so, ep_sck, ep_hold, ep_cs;
-wire  [7:0] m95_di, m95_q;
-wire [11:0] m95_addr;
-wire        m95_we;
 
 STM95XXX pier_eeprom
 (
@@ -1287,9 +1158,8 @@ STM95XXX pier_eeprom
 	.ram_we(m95_we)
 );
 
-reg  [15:0] GEN_PAGE_DI;
 reg   [4:0] BANK_REG[8];
-wire [23:1] ROM_VA = {BANK_REG[GEN_VA[21:19]], GEN_VA[18:1]} & {rom_mask,12'hFFF};
+assign ROM_VA = {BANK_REG[GEN_VA[21:19]], GEN_VA[18:1]} & {rom_mask,12'hFFF};
 
 // MAPPERS
 always @(posedge clk_sys) begin
@@ -1325,8 +1195,6 @@ always @(posedge clk_sys) begin
 	end
 end
 
-reg [15:0] PIER_DATA;
-reg        PIER_HOOK;
 
 always @(posedge clk_sys) begin
 	reg       old_sel;
@@ -1352,7 +1220,6 @@ always @(posedge clk_sys) begin
 	end
 end
 
-reg PIER_QUIRK = 0;
 always @(posedge clk_sys) begin
 	reg [63:0] cart_id;
 	reg old_download;
@@ -1373,8 +1240,6 @@ always @(posedge clk_sys) begin
 	end
 end
 
-reg [23:13] rom_mask;
-reg         rom_cart_mode;
 always @(posedge clk_sys) begin
 	if (rom_download & ioctl_wr) begin
 		rom_cart_mode <= ioctl_index[6];
