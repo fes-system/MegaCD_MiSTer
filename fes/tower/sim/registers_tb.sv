@@ -59,7 +59,14 @@ module registers_tb;
         cd = -301;
         step();
         if (!sh_reset || aden || use_pwm || result !== cd) $fatal(1, "reset");
+        // The cartridge startup loop waits on REN before enabling ADEN.
+        cartridge = 1;
+        get(MD, 0, 16'h0080);
+        bus(MD, 0, 1, 16'h8000, 2);
+        get(MD, 0, 16'h8080);
+        cartridge = 0;
         put(MD, 0, 1);
+        get(MD, 0, 16'h0001);
         if (!sh_reset || !aden) $fatal(1, "released before RES");
         bus(MD, 0, 1, 16'h8000, 2);
         bus(MD, 0, 1, 3, 1);

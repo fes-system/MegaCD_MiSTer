@@ -88,7 +88,8 @@ module tower_registers (
             fm <= 0;
             aden <= 0;
             release_sh <= 0;
-            reset_enable <= 0;
+            // Signal reset readiness to the 68000 while both SH-2s are held.
+            reset_enable <= 1;
             cartridge_mode <= 0;
             bank <= 0;
             command_irq <= 0;
