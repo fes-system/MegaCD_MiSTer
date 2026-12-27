@@ -24,8 +24,9 @@ jobs:
         run: |
           sudo apt-get -q update
           sudo apt-get -qy install --no-install-recommends iverilog verilator
-      - name: Check source inventory, SH-2 and 32X adapter
+      - name: Check Mega-CD audio, saves, source inventory, SH-2 and 32X adapter
         run: |
           work=$(mktemp -d "$RUNNER_TEMP/tower.XXXXXX")
           printf 'owner: FES Mega-CD port CI\npurpose: 32X simulation\nwhen: job finishes\n' > "$work/OWNER"
+          python3 -B fes/run_emu.py "$work"
           bash fes/tower/sim/rtl.sh "$work"

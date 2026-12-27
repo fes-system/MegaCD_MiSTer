@@ -1095,6 +1095,12 @@ always @(posedge clk_sys) begin
 			sd_wr <= 0;
 		end
 	end
+	// FES holds bit 17 until the last reply or a failed transfer.
+	// Drop an abandoned write so the next save starts at sector zero.
+	else if(!bk_loading && !bk_save) begin
+		sd_wr <= 0;
+		bk_state <= 0;
+	end
 	else if(!sd_lba[0][10:4]) begin
 		if(old_ack & ~sd_ack) begin
 			sd_lba[0] <= sd_lba[0] + 1'd1;

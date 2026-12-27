@@ -52,7 +52,7 @@ iverilog -g2012 -s cd_tb -o "$WORK/cd" rtl/hps_ext.v fes/cd_write.sv fes/cd_tb.s
 vvp "$WORK/cd"
 iverilog -g2012 -s region_tb -o "$WORK/region" fes/region.sv fes/region_tb.sv
 vvp "$WORK/region"
-python3 fes/run_audio.py "$MISTEROSS" "$WORK"
+python3 fes/run_emu.py --misteross "$MISTEROSS" "$WORK"
 iverilog -g2012 -DSIMULATION -s fm_channels_tb -o "$WORK/fm" \
   rtl/GEN/jt12/jt12_{reg,sh_rst,kon,mod,csr,sumch}.v fes/fm_channels_tb.sv
 vvp "$WORK/fm"
@@ -97,7 +97,9 @@ storage through register writes, stalls, idle rotations and reset. The
 six enabled shifts preserve the six voices. A control with only four
 stages returned channel 0 data in slot 5 at check 8.
 
-Other benches cover the RAM ports, wire protocol, audio outputs and
+The backup bench mounts all 16 sectors of the 8 KiB internal RAM. It
+interrupts a save before each possible acknowledgement and retries from
+sector zero. Other benches cover the RAM ports, wire protocol, audio outputs and
 SDRAM model. The mixer test drives samples from the Genesis, PCM and
 CDDA paths into the top with CLK_AUDIO tied low as on DE25. It checks
 signed stereo at the emu pins with filtering and both gain settings.
