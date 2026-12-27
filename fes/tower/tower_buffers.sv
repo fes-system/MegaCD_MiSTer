@@ -97,15 +97,16 @@ module tower_buffers (
     logic [63:0] cache [0:255];
     logic [63:0] q;
     logic [1:0] q_lane;
-    logic descriptor;
-    assign display_q=descriptor ? first : part(q,q_lane);
+    // The line pointer is already registered for each bank. On a
+    // late FS change, the new pointer must be available immediately.
+    // Only the cache data and its subword selector need a read cycle.
+    assign display_q=pointer ? first : part(q,q_lane);
     wire [13:0] index=display_addr[15:2]-first[15:2];
     always @(posedge clk) begin
         if (state==RESPONSE && source==LINE && ddram_dout_ready)
             cache[{bank,dest}]<=ddram_dout;
         q<=cache[{frame,index[6:0]}];
         q_lane<=display_addr[1:0];
-        descriptor<=pointer;
     end
 
     // A read starts after earlier writes have entered the shell. Its

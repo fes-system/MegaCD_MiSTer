@@ -208,7 +208,7 @@ static void contend() {
     check(reads == before + 18, "TAS reads must bypass the caches");
 }
 
-static void raster(unsigned mode, bool shift, bool priority) {
+static void raster(unsigned mode, bool shift, bool priority, bool late = false) {
     constexpr unsigned fb0 = 0x840000, vdp = 0xa15180;
     d.vblank = 1;
     d.hblank = 1;
@@ -225,10 +225,16 @@ static void raster(unsigned mode, bool shift, bool priority) {
                         mode == 1 ? 0x0102 : ((i & 1) ? 0x0302 : 0x0301);
         if (i != 167) md(fb0 + 2 * ((0xff59 + i) & 0xffff), word);
     }
+    // A blank display can switch banks after both rows are already
+    // prefetched. The first dot must use the new bank's descriptor.
+    if (late) {
+        d.vblank = 0;
+        for (int i = 0; i < 540; ++i) tick();
+    }
     md(vdp + 10, (md(vdp + 10) ^ 1) & 1);
     md(vdp, (priority << 13) | mode);
     d.vblank = 0;
-    for (int i = 0; i < 860; ++i) tick();
+    for (int i = 0; i < (late ? 300 : 860); ++i) tick();
     d.hblank = 0;
     for (int c = 0; c < 2560; ++c) {
         unsigned x = c / 8;
@@ -305,6 +311,8 @@ int main() {
     raster(1, true, true);
     raster(2, false, false);
     raster(3, false, true);
+    raster(1, true, true, true);
+    raster(2, false, false, true);
     contend();
 
     d.reset = d.held = d.clear = 1;
