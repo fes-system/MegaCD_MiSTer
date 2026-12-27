@@ -102,6 +102,7 @@ entity vdp is
 		G           : out std_logic_vector(3 downto 0);
 		B           : out std_logic_vector(3 downto 0);
 		HS          : out std_logic;
+        FOREGROUND  : out std_logic := '0'; -- FES: sampled with the RGB outputs
 		VS          : out std_logic;
 		
 		EN_BGA      : in  std_logic := '1';
@@ -687,6 +688,9 @@ type pix_t is (
 signal PIX_MODE		: pix_t;
 signal T_COLOR			: std_logic_vector(15 downto 0);
 
+-- Track the selected source. Comparing RGB to BGCOL loses opaque pixels
+-- whose palette entries happen to match the backdrop.
+signal colour_source : std_logic := '0';
 signal FF_R			: std_logic_vector(3 downto 0);
 signal FF_G			: std_logic_vector(3 downto 0);
 signal FF_B			: std_logic_vector(3 downto 0);
@@ -2574,6 +2578,9 @@ process( RST_N, CLK )
 	variable x   : std_logic_vector(8 downto 0);
 begin
 	if rising_edge(CLK) then
+        if HV_PIXDIV = "0101" then
+            FOREGROUND <= colour_source and not IN_HBL and not VBL_AREA;
+        end if;
 
 		if IN_HBL = '1' or VBL_AREA = '1' then
 				BGB_COLINFO_ADDR_B <= (others => '0');
@@ -2621,6 +2628,7 @@ begin
 					end if;
 				end if;
 
+				colour_source <= '1';
 				if OBJ_COLINFO2_Q(3 downto 0) /= "0000" and OBJ_COLINFO2_Q(6) = '1' and
 					(SHI='0' or OBJ_COLINFO2_Q(5 downto 1) /= "11111") and EN_SPR = '1' then
 					col := OBJ_COLINFO2_Q(5 downto 0);
@@ -2637,6 +2645,7 @@ begin
 					col := BGB_COLINFO_Q_B(5 downto 0);
 				else
 					col := BGCOL;
+					colour_source <= '0';
 				end if;
 
 				if OBJ_COLINFO2_Q(3 downto 0) /= "0000" and OBJ_COLINFO2_Q(6) = '1' and (SHI='0' or OBJ_COLINFO2_Q(5 downto 1) /= "11111") then
@@ -2668,6 +2677,7 @@ begin
 				if x >= H_DISP_WIDTH or V_ACTIVE_DISP = '0' then
 					-- border area
 					col := BGCOL;
+					colour_source <= '0';
 					PIX_MODE <= PIX_NORMAL;
 				end if;
 

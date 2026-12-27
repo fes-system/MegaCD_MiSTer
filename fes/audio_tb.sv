@@ -36,6 +36,7 @@ module audio_tb;
     endtask
     initial begin
         force dut.clk_sys = clk;
+        force dut.tower_use_pwm = 0;
         force dut.status = options;
         force dut.GEN_AUDL = gen_l;
         force dut.GEN_AUDR = gen_r;
@@ -48,6 +49,11 @@ module audio_tb;
         pcm_l = 0; pcm_r = 0;
         disc_l = 10004; disc_r = -12004;
         check_pair(2501,-3001);
+        force dut.tower_use_pwm = 1;
+        force dut.tower_l = -32768;
+        force dut.tower_r = 32767;
+        check_pair(-15134,14883);
+        force dut.tower_use_pwm = 0;
         options[58:57] = 1;
         check_pair(5002,-6002);
         options[58:57] = 2;
@@ -86,7 +92,7 @@ module audio_tb;
         check_pair(0,0);
         check_gain(0);
         check_gain(1);
-        $display("PASS emu signed stereo, CDDA, PCM, both boosts and filtered routing with CLK_AUDIO low");
+        $display("PASS emu signed stereo, PWM, CDDA, PCM, both boosts and filtered routing with CLK_AUDIO low");
         $finish;
     end
     initial #1000 $fatal(1,"audio test timeout");
