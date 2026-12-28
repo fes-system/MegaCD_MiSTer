@@ -17,7 +17,9 @@ bench cache_tb fes/sh2/fes_sh2_cache.sv fes/sh2/sim/cache_tb.sv
 bench engines_tb fes/sh2/fes_sh2_{div,dma}.sv fes/sh2/sim/engines_tb.sv
 bench io_tb fes/sh2/fes_sh2_{timers,intc,sci,break}.sv fes/sh2/sim/io_tb.sv
 bench registers_tb fes/tower/tower_{pwm,mix,registers}.sv fes/tower/sim/registers_tb.sv
+bench arbiter_tb fes/tower/tower_bus.sv fes/tower/sim/arbiter_tb.sv
 bench scanout_tb fes/tower/tower_{buffers,video}.sv fes/tower/sim/scanout_tb.sv
+bench fm_channels_tb -DSIMULATION rtl/GEN/jt12/jt12_{reg,sh_rst,kon,mod,csr,sumch}.v fes/fm_channels_tb.sv
 verilator --cc --exe --build -j 2 -Wall --top tower_adapter --Mdir "$work" \
     fes/sh2/fes_*.sv fes/tower/tower_*.sv "$PWD/fes/tower/sim/adapter.cpp"
 "$work/Vtower_adapter"
