@@ -89,8 +89,13 @@ covers a whole SH-2 operand, including both 16-bit cycles of a longword.
 SDRAM channel 2 switches to the adapter after ROM upload. Work RAM is
 at physical bytes 01100000–0113FFFF. Cartridge fetches address the
 first 4 MiB. The two framebuffer banks share the shell's guarded HPS
-DDRAM window at 30000000–3003FFFF. A write fence orders the row
-descriptor and scan data behind the previous drawing commands.
+DDRAM window at 30000000–3003FFFF. Each bank has two line buffers.
+The controller fetches both banks for late page flips and makes each
+row available independently. It also reads the next row of the displayed
+bank in advance. A write accepted for that bank since the previous line
+fence, including one accepted on the new fence, forces a fresh read
+behind those writes. Traffic to the other bank can continue while the
+display uses an unchanged prefetched row.
 
 All new logic runs on clk_sys. The timers use a three-in-seven enable.
 The video path uses an eight-cycle dot when the expansion is drawing.
@@ -116,6 +121,12 @@ programs, models both memory ports with variable waits and checks video
 pixels against independently generated rows. It flips the display at 850
 offsets in horizontal blanking in each of the three active modes. The
 two banks use different descriptors, with one row wrapping through zero.
+The scanout bench draws a native 320×224 picture over a yellow console
+backdrop. It pauses a DDRAM command for 958 clocks at row 149 and checks
+every dot. Four more lines test a delayed read of the other bank, a
+stalled write to it and two writes that invalidate a prefetched descriptor.
+The delay reproduces the bad line from FES pin #1509 in simulation.
+The physical test did not measure the duration of a DDRAM stall.
 The fork runs these tests after the FES port check on every PR.
 Run the existing
 [Mega-CD regressions](../README.md#simulation) as well.

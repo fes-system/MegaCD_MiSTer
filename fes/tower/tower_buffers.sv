@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Two 128 KiB framebuffers at 30000000..3003ffff in the shell's grant.
-// A 64-bit-wide row per bank. A line descriptor plus 81 beats cover the
+// Two 64-bit-wide rows per bank. A line descriptor plus 81 beats cover the
 // longest 320-pixel direct-colour line, including an unaligned first pixel.
 // The requester starts prefetch during horizontal blanking and keeps all
 // live drawing requests stable until accepted. DDRAM writes have one beat.
@@ -11,7 +11,8 @@ module tower_buffers (
     input wire [15:0] display_addr,
     input wire pointer, sample,
     output wire [15:0] display_q,
-    output logic line_ready, underrun,
+    output wire line_ready,
+    output logic underrun,
 
     input wire [15:0] draw_addr, draw_d,
     input wire [1:0] draw_we,
@@ -47,6 +48,26 @@ module tower_buffers (
     logic [6:0] dest;
     logic [15:0] descriptor0, descriptor1;
     wire [15:0] first = frame ? descriptor1 : descriptor0;
+    logic [1:0] ready;
+    assign line_ready = ready[frame];
+
+    // Both banks can be selected late in blanking. Publish each bank as
+    // soon as it is complete, then spend the active line fetching the next
+    // row of the displayed bank into the opposite page of the line RAM.
+    logic page, fill_page, ahead, saved, saved_bank;
+    logic [7:0] saved_row;
+    logic [15:0] saved_descriptor;
+    wire [7:0] following = row + 8'd1;
+    task automatic request_table(input logic which, input logic [7:0] number);
+        begin
+            state<=REQUEST;
+            source<=TABLE;
+            bank<=which;
+            read_addr<=address(which,{8'b0,number[7:2]});
+            lane<=number[1:0];
+            count<=8'd1;
+        end
+    endtask
 
     // Each draw strobe accompanied by space commits one word. A write
     // fence at the start of blanking bounds contention with auto fill.
@@ -59,6 +80,12 @@ module tower_buffers (
     assign draw_space = used < 9'd254;
     wire update = |draw_we;
     wire accept = update && draw_space;
+    // The scan reads, including the lookahead, are behind the previous
+    // write fence. A write accepted since then can still be queued. Track
+    // it at acceptance so the other bank need not wait for the queue.
+    logic [1:0] dirty;
+    wire [1:0] writes = accept ? (frame ? 2'b01 : 2'b10) : 2'b00;
+    wire reuse = saved && saved_row==line && !dirty[saved_bank] && !writes[saved_bank];
     wire pop = ddram_we && !ddram_busy;
     wire prefetch = put!=take && (!front_valid || pop);
     wire drained = put==take && !front_valid && !update;
@@ -94,7 +121,7 @@ module tower_buffers (
     wire [15:0] result=part(ddram_dout,lane);
     wire [14:0] to_end=15'd16384-{1'b0,result[15:2]};
     wire [7:0] initial_count = to_end < {7'b0,LENGTH} ? to_end[7:0] : LENGTH;
-    logic [63:0] cache [0:255];
+    logic [63:0] cache [0:511];
     logic [63:0] q;
     logic [1:0] q_lane;
     // The line pointer is already registered for each bank. On a
@@ -104,8 +131,8 @@ module tower_buffers (
     wire [13:0] index=display_addr[15:2]-first[15:2];
     always @(posedge clk) begin
         if (state==RESPONSE && source==LINE && ddram_dout_ready)
-            cache[{bank,dest}]<=ddram_dout;
-        q<=cache[{frame,index[6:0]}];
+            cache[{fill_page ^ ahead,bank,dest}]<=ddram_dout;
+        q<=cache[{page,frame,index[6:0]}];
         q_lane<=display_addr[1:0];
     end
 
@@ -113,33 +140,37 @@ module tower_buffers (
     // per-line dependency tracking also orders physical write responses.
     always @(posedge clk) begin
         if (!reset_n) begin
-            state<=IDLE; pending<=0; line_ready<=0; underrun<=0; fence<=0;
+            state<=IDLE; pending<=0; ready<=0; underrun<=0; fence<=0;
+            page<=0; fill_page<=0; ahead<=0; saved<=0; saved_bank<=0;
+            dirty<=0; saved_row<=0; saved_descriptor<=0;
             draw_valid<=0; source<=TABLE; descriptor0<=0; descriptor1<=0;
             bank<=0; second<=0; row<=0;
             read_addr<=0; count<=0; remaining<=0; dest<=0;
             lane<=0; draw_q<=0;
         end else begin
             if (start_line) begin
-                if (pending || (state!=IDLE && source!=CPU)) underrun<=1;
+                if (pending) underrun<=1;
                 pending<=1;
                 fence<=put+{8'd0,accept};
                 row<=line;
-                bank<=frame;
-                second<=0;
-                line_ready<=0;
-            end
-            if (sample && (!line_ready || row!=line ||
-                (!pointer && index>14'd80))) underrun<=1;
+                page<=!page;
+                dirty<=0;
+                saved<=0;
+                ready<=reuse ? (saved_bank ? 2'b10 : 2'b01) : 2'b00;
+                if (reuse) begin
+                    if (saved_bank) descriptor1<=saved_descriptor;
+                    else descriptor0<=saved_descriptor;
+                end
+            end else dirty<=dirty | writes;
+            if (sample && (!line_ready || pointer || row!=line || index>14'd80)) underrun<=1;
             draw_valid<=0;
             case (state)
                 IDLE: if (!start_line) begin
                     if (scan) begin
-                        state<=REQUEST;
-                        source<=TABLE;
-                        read_addr<=address(bank,{8'b0,row[7:2]});
-                        lane<=row[1:0];
-                        count<=8'd1;
+                        fill_page<=page;
+                        second<=|ready;
                         pending<=0;
+                        request_table(|ready ? !saved_bank : frame,row);
                     end else if (drained && !pending && draw_rd && !draw_valid) begin
                         state<=REQUEST;
                         source<=CPU;
@@ -155,7 +186,8 @@ module tower_buffers (
                 RESPONSE: if (ddram_dout_ready) begin
                     case (source)
                         TABLE: begin
-                            if (bank) descriptor1<=result;
+                            if (ahead) saved_descriptor<=result;
+                            else if (bank) descriptor1<=result;
                             else descriptor0<=result;
                             dest<=0;
                             count<=initial_count;
@@ -168,20 +200,25 @@ module tower_buffers (
                             dest<=dest+7'd1;
                             if (remaining==1) begin
                                 if (dest==7'd80) begin
-                                    // In blank or disabled mode FS may change after
-                                    // prefetch but before the first active pixel.
-                                    // Fetch both rows behind the same write fence.
-                                    if (!second) begin
-                                        second<=1;
-                                        bank<=!bank;
-                                        read_addr<=address(!bank,{8'b0,row[7:2]});
-                                        lane<=row[1:0];
-                                        count<=8'd1;
-                                        source<=TABLE;
-                                        state<=REQUEST;
-                                    end else begin
-                                        line_ready<=1;
+                                    if (ahead) begin
+                                        saved<=!start_line && !pending;
+                                        saved_bank<=bank;
+                                        ahead<=0;
                                         state<=IDLE;
+                                    end else if (start_line || pending) begin
+                                        // A very late return still belongs to the old
+                                        // page. Finish the burst but never publish it.
+                                        state<=IDLE;
+                                    end else begin
+                                        ready[bank]<=1;
+                                        if (!second) begin
+                                            second<=1;
+                                            request_table(!bank,row);
+                                        end else begin
+                                            ahead<=1;
+                                            saved_row<=following;
+                                            request_table(frame,following);
+                                        end
                                     end
                                 end else begin
                                     count<=8'd80-{1'b0,dest};
