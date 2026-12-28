@@ -121,6 +121,14 @@ programs, models both memory ports with variable waits and checks video
 pixels against independently generated rows. It flips the display at 850
 offsets in horizontal blanking in each of the three active modes. The
 two banks use different descriptors, with one row wrapping through zero.
+
+The arbiter bench walks the SH-2 address and data bits, varies byte enables
+and stalls both halves of a longword while the other processors request
+the bus. It checks banked console accesses, held acknowledge, video ownership
+and ROM reservation. CI also runs the Mega Drive FM channel test. Its six
+stages carry six different sets of channel settings. Shortening that shift
+register by two or three stages mixes up channels.
+
 The scanout bench draws a native 320×224 picture over a yellow console
 backdrop. It pauses a DDRAM command for 958 clocks at row 149 and checks
 every dot. Four more lines test a delayed read of the other bank, a
