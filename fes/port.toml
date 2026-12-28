@@ -64,3 +64,13 @@ reason = "The notice in rtl/FX68K/fx68k.txt covers Jorge Cwik's fx68k core and g
 path = "rtl/FX68K/uaddrPla.sv"
 license = "GPL-3.0-or-later"
 reason = "The notice in rtl/FX68K/fx68k.txt covers Jorge Cwik's fx68k core and grants GPL version 3 or later."
+
+[[licence.overrides]]
+path = "rtl/FX68K/microrom.mem"
+license = "GPL-3.0-or-later"
+reason = "The 68000 microcode Jorge Cwik published as part of fx68k; the notice in rtl/FX68K/fx68k.txt covers it."
+
+[[licence.overrides]]
+path = "rtl/FX68K/nanorom.mem"
+license = "GPL-3.0-or-later"
+reason = "The 68000 microcode Jorge Cwik published as part of fx68k; the notice in rtl/FX68K/fx68k.txt covers it."
