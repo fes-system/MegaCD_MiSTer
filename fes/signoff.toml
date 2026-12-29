@@ -72,11 +72,13 @@ rule = "TMC-20602"
 name = "tower-bus-control"
 count = 4
 minimum = 0
-match = { 0 = '<emu>tower\|arbiter\|(?:valid~DUPLICATE|wr|owner\[0\]|owner\[1\]~DUPLICATE)' }
+match = { 0 = '<emu>tower\|arbiter\|(?:valid(?:~DUPLICATE)?|wr|owner\[0\]|owner\[1\]~DUPLICATE)' }
 qualifier = """tower_bus registers the owner, direction and validity of a \
 grant until the selected device acknowledges the final halfword. They \
 select a processor return path and enable the memory or register transfer. \
-The arbiter bench stalls both halves while other processors request access."""
+Quartus can report valid itself or its fitter copy valid~DUPLICATE. \
+Both carry the same registered request state. The arbiter bench stalls \
+both halves while other processors request access."""
 
 [[basis]]
 rule = "TMC-20602"
