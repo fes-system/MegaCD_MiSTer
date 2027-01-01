@@ -37,6 +37,9 @@ No firmware or game is included.
   Bit 17 requests a snapshot on Stop. The optional RAM cartridge and
   menu-triggered backup transfers are disabled so that only the session
   owner can request a save.
+- FES names a pad's buttons by place: A is the bottom one, B the right, X the
+  left and Y the top. The `jn` line puts A, B and C on X, A and B, from left
+  to right as on a real Mega Drive pad, and X, Y and Z on L, Y and R.
 
 ## Simulation
 
